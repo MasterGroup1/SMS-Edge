@@ -638,6 +638,10 @@ tbody tr:hover{background:#F8FAFC}
       .rg-presets{display:flex;flex-wrap:wrap;gap:6px}
       .rg-more{margin-top:14px;font-size:13px}
       .rg-more summary{cursor:pointer;font-weight:600;color:#2563EB}
+      .dr-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+      .dr-per{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
+      .dr-per input{border:1.5px solid #E2E8F0;border-radius:8px;padding:6px 8px;font-size:13px;background:#fff;color:inherit;font-family:inherit}
+      .dr-trend-sum{font-size:12.5px;color:#475569;margin-bottom:8px}
       .dr-geo-row{cursor:pointer}
       .dr-geo-row:hover td{background:#F8FAFC}
       .dr-geo-row.on td{background:#EFF6FF;font-weight:600}
@@ -772,8 +776,18 @@ tbody tr:hover{background:#F8FAFC}
       </div>
     </div>
 
-    <div class="dr-sec">Last 30 send days</div>
-    <div class="card"><div style="position:relative;height:260px"><canvas id="dr-trend"></canvas></div></div>
+    <div class="dr-sec" id="dr-trend-sec">Last 30 send days</div>
+    <div class="card">
+      <div class="dr-filters">
+        <span class="dr-per" id="dr-per-trend"></span>
+        <label class="dr-pick">Brand <select id="dr-trend-brand" onchange="DR.trendBrand = this.value; renderDailyReport()"><option value="">All brands</option></select></label>
+        <label class="dr-pick">Country <select id="dr-trend-geo" onchange="DR.trendGeo = this.value; renderDailyReport()"><option value="">All countries</option></select></label>
+        <label class="dr-pick">Group by <select id="dr-trend-group" onchange="DR.trendGroup = this.value; renderDailyReport()"><option value="day">Send day</option><option value="week">Week</option><option value="month">Month</option></select></label>
+      </div>
+      <div class="dr-trend-sum" id="dr-trend-sum"></div>
+      <div style="position:relative;height:260px"><canvas id="dr-trend"></canvas></div>
+      <div class="dr-sub" style="margin:6px 0 0">Click a bar to list those sends in <b>Campaigns sent</b> below.</div>
+    </div>
 
     <div class="card" id="dr-mon-card" style="margin-top:16px;display:none">
       <div class="card-title dr-ct">SMS Edge vs Tableau by month</div>
@@ -793,13 +807,13 @@ tbody tr:hover{background:#F8FAFC}
       </table></div>
     </div>
 
-    <div class="card" style="margin-top:16px">
+    <div class="card" style="margin-top:16px" id="dr-camps-card">
       <div class="tg-head" style="margin-bottom:12px">
         <div class="card-title dr-ct" style="margin:0" id="dr-camps-title">Campaigns sent</div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px">
-          <label class="dr-pick">Show <select id="dr-camps-period" onchange="DR.campPeriod = this.value; renderDailyReport()"><option value="day">Report day</option><option value="month">Month to date</option></select></label>
-          <label class="dr-pick">Brand <select id="dr-camps-brand" onchange="DR.campBrand = this.value; if (this.value) DR.campPeriod = 'month'; renderDailyReport()"><option value="">All brands</option></select></label>
-          <label class="dr-pick">Country <select id="dr-camps-geo" onchange="DR.campGeo = this.value; if (this.value) DR.campPeriod = 'month'; renderDailyReport()"><option value="">All countries</option></select></label>
+        <div class="dr-filters" style="margin:0">
+          <span class="dr-per" id="dr-per-camps"></span>
+          <label class="dr-pick">Brand <select id="dr-camps-brand" onchange="DR.campBrand = this.value; if (this.value &amp;&amp; DR.P.camps.mode === 'day') DR.P.camps.mode = 'mtd'; renderDailyReport()"><option value="">All brands</option></select></label>
+          <label class="dr-pick">Country <select id="dr-camps-geo" onchange="DR.campGeo = this.value; if (this.value &amp;&amp; DR.P.camps.mode === 'day') DR.P.camps.mode = 'mtd'; renderDailyReport()"><option value="">All countries</option></select></label>
         </div>
       </div>
       <div class="dr-wrap"><table class="dr-table">
@@ -811,8 +825,11 @@ tbody tr:hover{background:#F8FAFC}
     <div class="dr-two" style="margin-top:16px">
       <div class="card">
         <div class="tg-head" style="margin-bottom:12px">
-          <div class="card-title dr-ct" style="margin:0">By brand · <span class="dr-month-name"></span> to date</div>
-          <label class="dr-pick">Country <select id="dr-brand-geo" onchange="DR.brandGeo = this.value; renderDailyReport()"><option value="">All countries</option></select></label>
+          <div class="card-title dr-ct" style="margin:0" id="dr-brands-title">By brand</div>
+          <div class="dr-filters" style="margin:0">
+            <span class="dr-per" id="dr-per-brands"></span>
+            <label class="dr-pick">Country <select id="dr-brand-geo" onchange="DR.brandGeo = this.value; renderDailyReport()"><option value="">All countries</option></select></label>
+          </div>
         </div>
         <div class="dr-wrap"><table class="dr-table">
           <thead><tr><th>Brand</th><th>Spend</th><th>Leads</th><th>Sales</th><th>Per lead</th><th>Per sale</th><th>Status</th></tr></thead>
@@ -820,7 +837,7 @@ tbody tr:hover{background:#F8FAFC}
         </table></div>
       </div>
       <div class="card">
-        <div class="card-title dr-ct">By country · <span class="dr-month-name"></span> to date</div>
+        <div class="card-title dr-ct" id="dr-countries-title">By country</div>
         <div class="dr-wrap"><table class="dr-table">
           <thead><tr><th>Country</th><th>Spend</th><th>Leads</th><th>Sales</th><th>Per lead</th><th>Per sale</th><th>Status</th></tr></thead>
           <tbody id="dr-countries"></tbody>
@@ -4824,27 +4841,93 @@ const DR = {
     return `<span class="dr-chg ${cls}">${c > 0 ? '+' : '−'}${Math.round(Math.abs(c) * 100)}%</span>`;
   },
   tile: (label, value, sub) => `<div class="dr-tile"><div class="l">${label}</div><div class="v">${value}</div><div class="s">${sub || '&nbsp;'}</div></div>`,
-  // Campaigns-sent table: period (report day / month to date) + brand + country filters.
-  // Fills the three selects and the title; returns the filtered rows (by spend) and their total.
-  campFilter(day, dayRows, monthRows, monthName) {
-    const month = DR.campPeriod === 'month';
-    const base = month ? monthRows : dayRows;
-    const uniq = (list, k) => [...new Set(list.map(r => r[k]))].sort((a, b) => a.localeCompare(b));
-    const fill = (id, all, label, val) => {
-      const opts = uniq(monthRows, all); if (val && !opts.includes(val)) opts.push(val);
-      const el = document.getElementById(id);
-      el.innerHTML = `<option value="">${label}</option>` + opts.map(o => `<option value="${DR.esc(o)}">${DR.esc(o)}</option>`).join('');
-      el.value = val || '';
-    };
-    fill('dr-camps-brand', 'b', 'All brands', DR.campBrand);
-    fill('dr-camps-geo', 'co', 'All countries', DR.campGeo);
-    document.getElementById('dr-camps-period').value = month ? 'month' : 'day';
-    const rows = base.filter(r => (!DR.campBrand || r.b === DR.campBrand) && (!DR.campGeo || r.co === DR.campGeo))
-      .sort((a, b) => month ? (b.d.localeCompare(a.d) || (b.cost || 0) - (a.cost || 0)) : (b.cost || 0) - (a.cost || 0));
+  // ── Period pickers (Campaigns sent, By brand / By country, trend chart) ──
+  // mode: day = report day · mtd = this month to date · month = a month · date = one date ·
+  //       range = from/to · last30 = last 30 send days (chart only)
+  P: { camps: { mode: 'day' }, brands: { mode: 'mtd' }, trend: { mode: 'last30' } },
+  PER_MODES: {
+    camps: [['day', 'Report day'], ['mtd', 'Month to date'], ['month', 'A month'], ['date', 'A date'], ['range', 'Date range']],
+    brands: [['mtd', 'Month to date'], ['day', 'Report day'], ['month', 'A month'], ['date', 'A date'], ['range', 'Date range']],
+    trend: [['last30', 'Last 30 send days'], ['mtd', 'Month to date'], ['month', 'A month'], ['range', 'Date range']],
+  },
+  setPer(key, field, value) {
+    const p = DR.P[key];
+    if (field === 'mode') { p.mode = value; } else if (value) { p[field] = value; }
+    if (p.mode === 'range' && p.from && p.to && p.from > p.to) [p.from, p.to] = [p.to, p.from];
+    renderDailyReport();
+  },
+  short: d => DR.dayLabel(d).replace(/ \d{4}$/, ''),
+  // → { from, to, label } for a picker, given the report day, the last complete day and the send days
+  resolvePer(key, day, cur, days) {
+    const p = DR.P[key], mk = cur.slice(0, 7);
+    const monthEnd = m => { const [y, mo] = m.split('-').map(Number); return new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10); };
+    if (p.mode === 'day') return { from: day, to: day, label: DR.dayLabel(day) };
+    if (p.mode === 'mtd') return { from: mk + '-01', to: cur, label: `${DR.monthLabel(mk)} to date` };
+    if (p.mode === 'month') {
+      const m = p.month || mk, end = monthEnd(m);
+      return { from: m + '-01', to: end > cur ? cur : end, label: DR.monthLabel(m) + (end > cur ? ' to date' : '') };
+    }
+    if (p.mode === 'date') { const d = p.date || day; return { from: d, to: d, label: DR.dayLabel(d) }; }
+    if (p.mode === 'range') {
+      const from = p.from || mk + '-01', to = p.to || cur;
+      return { from, to, label: from === to ? DR.dayLabel(from) : `${DR.short(from)} – ${DR.dayLabel(to)}` };
+    }
+    // last30: the 30 send days up to the report day
+    const sd = days.filter(d => d <= day).slice(0, 30);
+    return { from: sd[sd.length - 1] || day, to: day, label: 'Last 30 send days' };
+  },
+  // Draws the picker controls (mode select + month / date / range inputs) into #dr-per-<key>
+  perControls(key, day, cur) {
+    const el = document.getElementById('dr-per-' + key); if (!el) return;
+    const p = DR.P[key], mk = cur.slice(0, 7);
+    if (p.mode === 'month' && !p.month) p.month = mk;
+    if (p.mode === 'date' && !p.date) p.date = day;
+    if (p.mode === 'range') { p.from = p.from || mk + '-01'; p.to = p.to || cur; }
+    const on = (f, v) => `DR.setPer('${key}','${f}',${v})`;
+    let h = `<label class="dr-pick">Period <select onchange="${on('mode', 'this.value')}">` +
+      DR.PER_MODES[key].map(([v, l]) => `<option value="${v}"${v === p.mode ? ' selected' : ''}>${l}</option>`).join('') + '</select></label>';
+    if (p.mode === 'month') h += `<input type="month" value="${p.month}" max="${mk}" onchange="${on('month', 'this.value')}" aria-label="Month">`;
+    if (p.mode === 'date') h += `<input type="date" value="${p.date}" onchange="${on('date', 'this.value')}" aria-label="Date">`;
+    if (p.mode === 'range') h += `<input type="date" value="${p.from}" onchange="${on('from', 'this.value')}" aria-label="From"><span style="font-size:12px;color:#64748B">to</span><input type="date" value="${p.to}" onchange="${on('to', 'this.value')}" aria-label="To">`;
+    el.innerHTML = h;
+  },
+  fillSelect(id, values, label, val) {
+    const opts = [...new Set(values)].sort((a, b) => a.localeCompare(b)); if (val && !opts.includes(val)) opts.push(val);
+    const el = document.getElementById(id);
+    el.innerHTML = `<option value="">${label}</option>` + opts.map(o => `<option value="${DR.esc(o)}">${DR.esc(o)}</option>`).join('');
+    el.value = val || '';
+  },
+  // Campaigns-sent table: period picker + brand + country filters.
+  // Fills the selects and the title; returns the filtered rows and their total.
+  campFilter(rows, day, cur, days) {
+    const R = DR.resolvePer('camps', day, cur, days);
+    DR.perControls('camps', day, cur);
+    const base = rows.filter(r => r.d >= R.from && r.d <= R.to);
+    const opts = rows.filter(r => r.d >= (R.from < cur.slice(0, 7) + '-01' ? R.from : cur.slice(0, 7) + '-01') && r.d <= (R.to > cur ? R.to : cur));
+    DR.fillSelect('dr-camps-brand', opts.map(r => r.b), 'All brands', DR.campBrand);
+    DR.fillSelect('dr-camps-geo', opts.map(r => r.co), 'All countries', DR.campGeo);
+    const one = R.from === R.to;
+    const out = base.filter(r => (!DR.campBrand || r.b === DR.campBrand) && (!DR.campGeo || r.co === DR.campGeo))
+      .sort((a, b) => one ? (b.cost || 0) - (a.cost || 0) : (b.d.localeCompare(a.d) || (b.cost || 0) - (a.cost || 0)));
     const what = [DR.campBrand, DR.campGeo].filter(Boolean).join(' · ');
-    document.getElementById('dr-camps-title').textContent =
-      `Campaigns sent · ${month ? monthName + ' to date' : DR.dayLabel(day)}${what ? ' · ' + what : ''} (${rows.length})`;
-    return { rows, tot: DR.sum(rows) };
+    document.getElementById('dr-camps-title').textContent = `Campaigns sent · ${R.label}${what ? ' · ' + what : ''} (${out.length})`;
+    return { rows: out, tot: DR.sum(out) };
+  },
+  // Group rows by brand / country for a period → [{ key, now, flag }] by spend
+  groupPer(rows, key) {
+    const g = {};
+    rows.forEach(r => { (g[r[key]] = g[r[key]] || []).push(r); });
+    return Object.entries(g).map(([k, rs]) => {
+      const now = DR.sum(rs);
+      return { key: k, now, flag: now.sales > 0 ? 'Converting' : now.leads > 0 ? 'Leads, no sales' : 'No leads' };
+    }).sort((a, b) => b.now.spend - a.now.spend);
+  },
+  // Chart bar → show exactly those sends in Campaigns sent
+  drillTo(from, to, brand, geo) {
+    DR.P.camps = from === to ? { mode: 'date', date: from } : { mode: 'range', from, to };
+    DR.campBrand = brand || ''; DR.campGeo = geo || '';
+    renderDailyReport();
+    document.getElementById('dr-camps-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   },
   breakdown(rows, key, monthKey) {
     const groups = {};
@@ -5040,23 +5123,57 @@ function renderDailyReport() {
     }).join('') || '<tr><td colspan="12" class="dr-empty">No overlapping days.</td></tr>';
   }
 
-  // Trend chart: last 30 send days up to the report day
-  const tDays = days.filter(d => d <= day).slice(0, 30).reverse();
-  const tSum = tDays.map(d => DR.sum(upTo.filter(r => r.d === d)));
+  // Trend chart: period + brand + country, grouped by send day / week / month. Click a bar → Campaigns sent.
+  const TR = DR.resolvePer('trend', day, cur, days);
+  DR.perControls('trend', day, cur);
+  document.getElementById('dr-trend-sec').textContent = TR.label === 'Last 30 send days' ? 'Last 30 send days' : 'Sends · ' + TR.label;
+  const trAll = rows.filter(r => r.d >= TR.from && r.d <= TR.to);
+  DR.fillSelect('dr-trend-brand', trAll.map(r => r.b), 'All brands', DR.trendBrand);
+  DR.fillSelect('dr-trend-geo', trAll.map(r => r.co), 'All countries', DR.trendGeo);
+  const trGroup = DR.trendGroup || 'day';
+  document.getElementById('dr-trend-group').value = trGroup;
+  const trRows = trAll.filter(r => (!DR.trendBrand || r.b === DR.trendBrand) && (!DR.trendGeo || r.co === DR.trendGeo));
+  const bucketOf = d => {
+    if (trGroup === 'month') return d.slice(0, 7);
+    if (trGroup === 'week') { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() - (t.getUTCDay() + 6) % 7); return t.toISOString().slice(0, 10); }
+    return d;
+  };
+  const bk = {};
+  trRows.forEach(r => { const k = bucketOf(r.d); (bk[k] = bk[k] || []).push(r); });
+  const tKeys = Object.keys(bk).sort();
+  const tSum = tKeys.map(k => DR.sum(bk[k]));
+  const tSpan = k => {   // first / last calendar day of a bucket, clipped to the period
+    let a = k, b = k;
+    if (trGroup === 'month') { const [y, mo] = k.split('-').map(Number); a = k + '-01'; b = new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10); }
+    if (trGroup === 'week') b = new Date(Date.parse(k + 'T00:00:00Z') + 6 * 86400000).toISOString().slice(0, 10);
+    return [a < TR.from ? TR.from : a, b > TR.to ? TR.to : b];
+  };
+  const tLabel = k => trGroup === 'month' ? DR.monthLabel(k) : (trGroup === 'week' ? 'w/c ' : '') + new Date(k + 'T00:00:00Z').toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'});
+  const TT = DR.sum(trRows);
+  const trFiltered = !!(DR.trendBrand || DR.trendGeo);
+  // Tableau gives one total per day, so it can only be drawn when no brand / country filter is on
+  const whBucket = k => { const [a, b] = tSpan(k); const ds = calDays(a, b).filter(d => WH.rows[d]); return ds.length ? ds.reduce((s, d) => s + (+WH.rows[d].ftds || 0), 0) : null; };
+  const showWH = hasWH && !trFiltered;
+  document.getElementById('dr-trend-sum').innerHTML = trRows.length
+    ? `<b>${DR.int(TT.campaigns)}</b> campaigns · <b>${DR.int(TT.sent)}</b> SMS · <b>${DR.eur(TT.spend)}</b> spend · <b>${DR.int(TT.leads)}</b> leads · <b>${DR.int(TT.sales)}</b> sales · per sale <b>${DR.eur(TT.cpa)}</b>` +
+      (hasWH && trFiltered ? ' <span style="color:#94A3B8">· Tableau FTDs hidden while a brand or country filter is on (Tableau has day totals only)</span>' : '')
+    : '<span class="dr-empty">No sends for this selection.</span>';
   if (chartInstances['drTrend']) chartInstances['drTrend'].destroy();
   const ctx = document.getElementById('dr-trend');
   if (ctx && typeof Chart !== 'undefined') {
     chartInstances['drTrend'] = new Chart(ctx, {
       data: {
-        labels: tDays.map(d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'})),
+        labels: tKeys.map(tLabel),
         datasets: [
-          { type: 'bar', label: 'Spend (€)', data: tSum.map(s => Math.round(s.spend)), backgroundColor: tDays.map(d => d === day ? '#2563EB' : '#93C5FD'), borderRadius: 3, yAxisID: 'y' },
+          { type: 'bar', label: 'Spend (€)', data: tSum.map(s => Math.round(s.spend)), backgroundColor: tKeys.map(k => { const [a, b] = tSpan(k); return day >= a && day <= b ? '#2563EB' : '#93C5FD'; }), borderRadius: 3, yAxisID: 'y' },
           { type: 'line', label: 'Leads', data: tSum.map(s => s.leads), borderColor: '#F59E0B', backgroundColor: '#F59E0B', tension: .3, pointRadius: 2, yAxisID: 'y1' },
           { type: 'line', label: 'Sales', data: tSum.map(s => s.sales), borderColor: '#16A34A', backgroundColor: '#16A34A', tension: .3, pointRadius: 3, yAxisID: 'y1' },
-          ...(hasWH ? [{ type: 'line', label: 'Tableau FTDs', data: tDays.map(d => WH.rows[d] ? WH.rows[d].ftds : null), borderColor: '#7C3AED', backgroundColor: '#7C3AED', borderDash: [5, 4], tension: .3, pointRadius: 3, spanGaps: true, yAxisID: 'y1' }] : []),
+          ...(showWH ? [{ type: 'line', label: 'Tableau FTDs', data: tKeys.map(whBucket), borderColor: '#7C3AED', backgroundColor: '#7C3AED', borderDash: [5, 4], tension: .3, pointRadius: 3, spanGaps: true, yAxisID: 'y1' }] : []),
         ]
       },
       options: {
+        onClick: (e, els) => { if (!els.length) return; const [a, b] = tSpan(tKeys[els[0].index]); DR.drillTo(a, b, DR.trendBrand, DR.trendGeo); },
+        onHover: (e, els) => { e.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
         responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
         plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
           tooltip: { callbacks: { label: c => c.dataset.yAxisID === 'y' ? ` Spend €${c.parsed.y.toLocaleString('en-US')}` : ` ${c.dataset.label} ${c.parsed.y}` } } },
@@ -5075,23 +5192,29 @@ function renderDailyReport() {
       <td>${DR.esc(x.key)}</td><td>${DR.eur(x.now.spend)}</td><td>${DR.int(x.now.leads)}</td><td>${DR.int(x.now.sales)}</td>
       <td>${DR.eur(x.now.cpl)}</td><td>${DR.eur(x.now.cpa)}</td><td><span class="dr-pill ${pillCls[x.flag]}">${x.flag}</span></td></tr>`).join('')
     || '<tr><td colspan="7" class="dr-empty">No sends this month yet.</td></tr>';
-  // Brand table can be narrowed to one country (findings above still use all countries)
+  // By brand / By country tables follow their own period picker (findings above stay on month to date);
+  // the brand table can be narrowed to one country
+  const BR = DR.resolvePer('brands', day, cur, days);
+  DR.perControls('brands', day, cur);
+  const brRows = rows.filter(r => r.d >= BR.from && r.d <= BR.to);
+  document.getElementById('dr-brands-title').textContent = `By brand · ${BR.label}`;
+  document.getElementById('dr-countries-title').textContent = `By country · ${BR.label}`;
+  const perCountries = DR.groupPer(brRows, 'co');
   const geoSel = document.getElementById('dr-brand-geo');
-  const geoList = countries.filter(x => x.flag !== 'Not sending').map(x => x.key);
+  const geoList = perCountries.map(x => x.key);
   if (DR.brandGeo && !geoList.includes(DR.brandGeo)) geoList.push(DR.brandGeo);
   geoSel.innerHTML = '<option value="">All countries</option>' + geoList.map(k => `<option value="${DR.esc(k)}">${DR.esc(k)}</option>`).join('');
   geoSel.value = DR.brandGeo || '';
-  const geoBrands = DR.brandGeo ? DR.breakdown(toNow.filter(r => r.co === DR.brandGeo), 'b', monthKey) : brands;
-  const shownB = geoBrands.filter(x => x.flag !== 'Not sending');
-  const totB = DR.sum(toNow.filter(r => r.d.startsWith(monthKey) && (!DR.brandGeo || r.co === DR.brandGeo)));
-  document.getElementById('dr-brands').innerHTML = shownB.length
+  const geoBrands = DR.groupPer(brRows.filter(r => !DR.brandGeo || r.co === DR.brandGeo), 'b');
+  const totB = DR.sum(brRows.filter(r => !DR.brandGeo || r.co === DR.brandGeo));
+  document.getElementById('dr-brands').innerHTML = geoBrands.length
     ? bdRows(geoBrands) + `<tr style="border-top:2px solid #CBD5E1;font-weight:600"><td>Total${DR.brandGeo ? ' · ' + DR.esc(DR.brandGeo) : ''}</td><td>${DR.eur(totB.spend)}</td><td>${DR.int(totB.leads)}</td><td>${DR.int(totB.sales)}</td><td>${DR.eur(totB.cpl)}</td><td>${DR.eur(totB.cpa)}</td><td></td></tr>`
-    : `<tr><td colspan="7" class="dr-empty">No sends${DR.brandGeo ? ' to ' + DR.esc(DR.brandGeo) : ''} this month yet.</td></tr>`;
-  document.getElementById('dr-countries').innerHTML = bdRows(countries).replace(/<tr>\s*<td>([^<]*)<\/td>/g, (m, k) =>
+    : `<tr><td colspan="7" class="dr-empty">No sends${DR.brandGeo ? ' to ' + DR.esc(DR.brandGeo) : ''} in this period.</td></tr>`;
+  document.getElementById('dr-countries').innerHTML = (perCountries.length ? bdRows(perCountries) : '<tr><td colspan="7" class="dr-empty">No sends in this period.</td></tr>').replace(/<tr>\s*<td>([^<]*)<\/td>/g, (m, k) =>
     `<tr class="dr-geo-row${k === DR.esc(DR.brandGeo || '') ? ' on' : ''}" data-geo="${k}" title="Show brands for ${k}"><td>${k}</td>`);
 
-  // Campaigns sent — the report day, or the whole month to date; filter by brand / country
-  const cam = DR.campFilter(day, upTo.filter(r => r.d === day), mtdRows, monthName);
+  // Campaigns sent — the report day, month to date, a month, a date or a range; filter by brand / country
+  const cam = DR.campFilter(rows, day, cur, days);
   document.getElementById('dr-camps').innerHTML = cam.rows.map(r => `<tr>
       <td>${DR.dayLabel(r.d).replace(/ \d{4}$/, '')}</td><td>${DR.esc(r.name)}</td><td>${DR.esc(r.b)}</td><td>${DR.esc(r.co)}</td><td>${DR.int(r.sent)}</td><td>${DR.int(r.clicks)}</td>
       <td>${DR.pct(r.sent ? r.clicks / r.sent : null)}</td><td>${DR.int(r.leads)}</td><td>${DR.int(r.sales)}</td><td>${DR.eur2(r.cost)}</td></tr>`).join('')
