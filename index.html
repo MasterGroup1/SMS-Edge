@@ -5556,9 +5556,10 @@ const TG = {
     '2026-06': { ftds: 150, budget: 30000, ecpa: 200 },
     '2026-07': { ftds: 190, budget: 38000, ecpa: 200 },
     '2026-08': { ftds: 290, budget: 55100, ecpa: 190 },
-    '2026-09': { ftds: 350, budget: 66500, ecpa: 190 },
+    '2026-09': { ftds: 350, budget: 70000, ecpa: 200 },
     '2026-10': { ftds: 350, budget: 68250, ecpa: 195 },
     '2026-11': { ftds: 300, budget: 60000, ecpa: 200 },
+    '2026-12': { ftds: 250, budget: 0, ecpa: 0 },
   },
 };
 TG.load = async () => {
@@ -5646,18 +5647,18 @@ function renderTargets() {
   const need = T ? Math.max(0, T.ftds - A.ftds) : null;
   const needPerDay = T && daysLeft > 0 ? need / daysLeft : null;
   const remBudget = T ? T.budget - A.spend : null;
-  const maxEcpaLeft = T && need ? remBudget / need : null;
+  const maxEcpaLeft = T && T.budget && need ? remBudget / need : null;
   const bar = v => `<div class="tg-bar"><span style="width:${Math.min(100, Math.max(0, (v || 0) * 100))}%" class="${cls(v, 'ftds')}"></span></div>`;
   document.getElementById('tg-tiles').innerHTML = !T
     ? `<div class="dr-empty">No target for ${DR.monthLabel(curM)} yet. Click "Edit targets" below to add one.</div>`
     : [
-      DR.tile(`Target FTDs`, DR.int(T.ftds), `Budget ${DR.eur(T.budget)} · eCPA ${DR.eur(T.ecpa)}`),
+      DR.tile(`Target FTDs`, DR.int(T.ftds), `Budget ${T.budget ? DR.eur(T.budget) : "not set"} · eCPA ${T.ecpa ? DR.eur(T.ecpa) : "not set"}`),
       DR.tile(`MTD FTDs (day ${cd})`, DR.int(A.ftds), `${pill(pct(A.ftds, T.ftds), 'ftds')} of target · ${A.src}${bar(pct(A.ftds, T.ftds))}`),
       DR.tile('Run rate FTDs', DR.int(ftdRR), `${pill(pct(ftdRR, T.ftds), 'ftds')} of target · SMS Edge RR ${DR.int(smsRR)}`),
       DR.tile('Needed per day', needPerDay == null ? '—' : needPerDay.toFixed(1), `to hit ${DR.int(T.ftds)} · now ${(A.ftds / cd).toFixed(1)}/day · ${daysLeft} days left`),
-      DR.tile('MTD eCPA', DR.eur(A.ecpa), `${pill(pct(A.ecpa, T.ecpa), 'ecpa')} of target ${DR.eur(T.ecpa)} · SMS Edge ${DR.eur(A.sms ? A.spend / A.sms : null)}`),
+      DR.tile('MTD eCPA', DR.eur(A.ecpa), `${T.ecpa ? `${pill(pct(A.ecpa, T.ecpa), 'ecpa')} of target ${DR.eur(T.ecpa)}` : 'no eCPA target'} · SMS Edge ${DR.eur(A.sms ? A.spend / A.sms : null)}`),
       DR.tile('Spend', DR.eur(A.spend), `Run rate ${DR.eur(spendRR)} = ${pill(pct(spendRR, T.budget), 'budget')} of budget`),
-      DR.tile('eCPA allowed for the rest', maxEcpaLeft == null ? '—' : DR.eur(maxEcpaLeft), need ? `${DR.eur(remBudget)} budget left for ${DR.int(need)} more FTDs` : 'FTD target reached'),
+      DR.tile('eCPA allowed for the rest', maxEcpaLeft == null ? '—' : DR.eur(maxEcpaLeft), !T.budget ? 'set a budget to see this' : need ? `${DR.eur(remBudget)} budget left for ${DR.int(need)} more FTDs` : 'FTD target reached'),
     ].join('');
 
   // ── Table
