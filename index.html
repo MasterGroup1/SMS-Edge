@@ -146,7 +146,7 @@ body{font-family:'Inter',system-ui,-apple-system,sans-serif;background:#F4F6FA;c
 .page.active{display:block}
 
 /* ── KPI ROW ──────────────────────────── */
-.kpi-row{display:grid;grid-template-columns:repeat(5,1fr);gap:16px;margin-bottom:24px}
+.kpi-row{display:grid;grid-template-columns:repeat(6,1fr);gap:16px;margin-bottom:24px}
 .kpi-card{
   background:#fff;border-radius:12px;padding:20px 22px;
   border:1px solid #E2E8F0;position:relative;
@@ -479,6 +479,11 @@ tbody tr:hover{background:#F8FAFC}
         <div class="kpi-label" title="Sum of all FTD (first-time deposits / sales) across campaigns">Total Sales</div>
         <div class="kpi-value" id="kpi-sales">0</div>
         <div class="kpi-sub" id="kpi-sales-sub">0 leads</div>
+      </div>
+      <div class="kpi-card" id="kpi-card-tableau" style="cursor:pointer" onclick="document.querySelector('.nav-item[data-tab=dailyreport]')?.click()">
+        <div class="kpi-label" title="FTDs from the Tableau export dropped into the Daily Report, matched by date. Includes conversions that came in after the send day (late), which SMS Edge does not count.">FTDs incl. late (Tableau)</div>
+        <div class="kpi-value" id="kpi-tab-ftds">—</div>
+        <div class="kpi-sub" id="kpi-tab-sub">Drop a Tableau export in the Daily Report</div>
       </div>
       <div class="kpi-card" id="kpi-card-cost">
         <div class="kpi-label" title="Sum of all campaign costs (SMS sending costs)">Total Spend</div>
@@ -2208,6 +2213,8 @@ async function initSupabase() {
   }
   window.__liveDataLoaded = true;
   initApp();
+  // Tableau (late conversions) feeds the main KPIs too, not just the Daily Report
+  if (!WH.loaded) { WH.loaded = true; WH.load().then(() => { updateTableauKPI(); if (document.getElementById('dailyreport')?.classList.contains('active')) renderDailyReport(); }); }
   // The Daily Report may have been opened on the built-in (older) data while the
   // live campaigns were still loading — redraw it with the live data.
   if (document.getElementById('dailyreport')?.classList.contains('active')) renderDailyReport();
@@ -4897,6 +4904,7 @@ async function handleReportFiles(fileList) {
     }
   }
   setUploadMsg(msgs.join('<br>'), msgs.every(m => m.includes('class="err"')));
+  updateTableauKPI();
   if (document.getElementById('dailyreport')?.classList.contains('active')) renderDailyReport();
 }
 
@@ -5870,6 +5878,54 @@ function updateKPIs() {
 
   document.getElementById('kpi-ecpa-reg').innerText = '€' + ecpa_reg.toFixed(2);
   document.getElementById('kpi-ecpa-reg').title = 'ECPA (Registrations) = Total Spend ÷ Total Leads = €' + fmtN(Math.round(total_cost)) + ' ÷ ' + total_leads + ' = €' + ecpa_reg.toFixed(2);
+  updateTableauKPI();
+}
+
+// Tableau FTDs (incl. late conversions) for the main date range. Tableau has one
+// total per day, so it is matched by date only and hidden while a country /
+// brand / partner / list / type filter is on. Same-day sales and spend are
+// counted over the same days Tableau covers, so "late" compares like with like.
+function updateTableauKPI() {
+  const vEl = document.getElementById('kpi-tab-ftds'), sEl = document.getElementById('kpi-tab-sub');
+  try { if (!vEl || !WH) return; } catch (e) { return; } // WH not initialised yet during startup
+  const val = id => (document.getElementById(id) || {}).value || '';
+  const from = val('dateFrom'), to = val('dateTo');
+  const filtered = ['countryFilter', 'partnerFilter', 'brandFilter', 'listFilter', 'typeFilter'].some(id => val(id));
+  const inR = d => d && (!from || d >= from) && (!to || d <= to);
+  const days = Object.keys(WH.rows).filter(inR);
+  // No daily rows in range → use monthly files for whole months inside the range
+  const months = days.length ? [] : Object.keys(WH.months).filter(m => {
+    const end = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).toISOString().slice(0, 10);
+    return (!from || m + '-01' >= from) && (!to || end <= to);
+  });
+  const fmtE = v => '€' + v.toFixed(2);
+  if (!days.length && !months.length) {
+    vEl.innerText = '—';
+    vEl.title = '';
+    sEl.innerText = Object.keys(WH.rows).length || Object.keys(WH.months).length ? 'No Tableau data for these dates' : 'Drop a Tableau export in the Daily Report';
+    return;
+  }
+  if (filtered) {
+    vEl.innerText = '—';
+    sEl.innerText = 'Clear country / brand / list filters (Tableau has day totals only)';
+    return;
+  }
+  const covered = days.length ? new Set(days) : null;
+  const onCovered = c => covered ? covered.has(c.date) : months.includes((c.date || '').slice(0, 7));
+  const camps = campaigns.filter(c => inR(c.date) && onCovered(c));
+  const same = camps.reduce((a, c) => a + (Number(c.sales) || 0), 0);
+  const spend = camps.reduce((a, c) => a + (Number(c.cost) || 0), 0);
+  const tab = days.length
+    ? days.reduce((a, d) => a + (Number(WH.rows[d].ftds) || 0), 0)
+    : months.reduce((a, m) => a + (Number(WH.months[m].ftds) || 0), 0);
+  const late = tab - same;
+  const span = days.length ? days.length + ' days' : months.length + (months.length === 1 ? ' month' : ' months');
+  vEl.innerText = fmtN(tab);
+  vEl.title = `Tableau FTDs over ${span}: ${tab}\nSMS Edge same-day sales on those days: ${same}\nLate conversions: ${late >= 0 ? '+' : ''}${late}` +
+    (tab ? `\nCost per FTD incl. late: €${fmtN(Math.round(spend))} ÷ ${tab} = ${fmtE(spend / tab)}` : '') +
+    (same ? `\nCost per same-day sale: ${fmtE(spend / same)}` : '');
+  sEl.innerText = `${fmtN(same)} same-day · ${late >= 0 ? '+' : ''}${fmtN(late)} late` + (tab ? ` · ${fmtE(spend / tab)}/FTD` : '') +
+    (days.length ? '' : ' (monthly file)');
 }
 
 // ── DATE PRESETS ────────────────────────
