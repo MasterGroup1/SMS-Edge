@@ -4775,6 +4775,13 @@ WH.load = async () => {
         const { data, error } = await sb.from(table).select(`${key},data,source,uploaded_at`).limit(5000);
         if (!error && Array.isArray(data)) {
           WH.db = true;
+          // Shared table still empty but this browser has uploads from before the
+          // table existed → copy them up once so everyone sees them.
+          const local = Object.entries(WH[target]);
+          if (!data.length && local.length) {
+            const src = (WH.meta && WH.meta.file) || 'browser upload', at = (WH.meta && WH.meta.at) || new Date().toISOString();
+            try { await sb.from(table).upsert(local.map(([k, d]) => ({ [key]: k, data: d, source: src, uploaded_at: at })), { onConflict: key }); } catch (e) {}
+          }
           data.forEach(r => { WH[target][r[key]] = r.data; });
           const latest = data.reduce((m, r) => (!m || r.uploaded_at > m.uploaded_at ? r : m), null);
           if (latest && (!WH.meta || latest.uploaded_at > WH.meta.at)) WH.meta = { file: latest.source, at: latest.uploaded_at };
