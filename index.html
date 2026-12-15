@@ -691,6 +691,12 @@ tbody tr:hover{background:#F8FAFC}
           <option value="">— choose —</option>
           <option value="all">All partners (total)</option>
           <option value="Roy Boy">Roy Boy stags (old + new)</option>
+          <optgroup label="Roy Boy · one licence (old + new stag)">
+            <option value="Roy Boy|Hollycorn">Roy Boy · Hollycorn (173987 + 186162)</option>
+            <option value="Roy Boy|Dama">Roy Boy · Dama (173988 + 186167)</option>
+            <option value="Roy Boy|Kanawaki">Roy Boy · Kanawaki (173989 + 186168)</option>
+            <option value="Roy Boy|SP">Roy Boy · SP (175550)</option>
+          </optgroup>
           <option value="Lilly">Lilly stags (incl. Hanni, BD)</option>
           <option value="Artium">Artium stags</option>
         </select></label>
@@ -4748,10 +4754,19 @@ WH.FIELDS = {
 // separate from the all-partners totals in WH.rows / WH.months. Comparing them
 // with SMS Edge same-day sales of that partner's lists gives the late FTDs to
 // allocate to each partner. Lilly's stag covers the Lilly, Hanni and BD lists.
+// Roy Boy has one stag per casino licence (old + new); each licence runs its own
+// brands, so a per-licence export splits Roy Boy's late FTDs by licence.
+WH.LICENCES = [
+  { key: 'Hollycorn', brands: ['RO', 'L7', 'SJ', 'LV', 'RS'], match: /hollycorn/i },
+  { key: 'Dama', brands: ['RB', 'SU', 'FP'], match: /dama/i },
+  { key: 'Kanawaki', brands: ['PM'], match: /kanawaki|(^|[^a-z])kw([^a-z]|$)/i },
+  { key: 'SP', brands: [], match: /(^|[^a-z])sp([^a-z]|$)/i },
+];
 WH.GROUPS = [
   { key: 'Roy Boy', label: 'Roy Boy', partners: ['Roy Boy'], match: /roy ?boy/i,
-    stags: [['173987', 'Hollycorn (old)'], ['186162', 'Hollycorn (new)'], ['173988', 'Dama (old)'], ['186167', 'Dama (new)'],
-            ['173989', 'Kanawaki (old)'], ['186168', 'Kanawaki (new)'], ['175550', 'SP']] },
+    // [stag, licence, old/new]
+    stags: [['173987', 'Hollycorn', 'old'], ['186162', 'Hollycorn', 'new'], ['173988', 'Dama', 'old'], ['186167', 'Dama', 'new'],
+            ['173989', 'Kanawaki', 'old'], ['186168', 'Kanawaki', 'new'], ['175550', 'SP', 'old']] },
   { key: 'Lilly', label: 'Lilly (incl. Hanni, BD)', partners: ['Lilly', 'Hanni', 'BD'], match: /lill?y|hanni/i, stags: [] },
   { key: 'Artium', label: 'Artium', partners: ['Artium'], match: /artium/i, stags: [] },
 ];
@@ -4759,10 +4774,33 @@ WH.parts = {}; WH.mparts = {};
 WH.group = key => WH.GROUPS.find(g => g.key === key) || null;
 // SMS Edge partner (from the list name) → its Tableau group
 WH.groupOfPartner = p => WH.GROUPS.find(g => g.partners.includes(p)) || null;
-// A single Roy Boy stag number → its group
-WH.groupOfStag = id => WH.GROUPS.find(g => g.stags.some(s => s[0] === String(id))) || null;
-// Group from a file name: partner name or one of its stag numbers
-WH.groupFromName = name => WH.GROUPS.find(g => g.match.test(name) || g.stags.some(s => new RegExp('(^|\D)' + s[0] + '(\D|$)').test(name))) || null;
+WH.numIn = (id, name) => new RegExp('(^|[^0-9])' + id + '([^0-9]|$)').test(name);
+// A stag number or licence name → its group (only Roy Boy has them)
+WH.groupOfStag = id => WH.GROUPS.find(g => g.stags.some(s => s[0] === String(id) || s[1].toLowerCase() === String(id).toLowerCase())) || null;
+// Group from a file name: partner name, one of its stag numbers, or a licence name (Roy Boy)
+WH.groupFromName = name => WH.GROUPS.find(g => g.match.test(name) || g.stags.some(s => WH.numIn(s[0], name))) ||
+  (WH.LICENCES.some(l => l.match.test(name)) ? WH.group('Roy Boy') : null);
+// Single stag or whole licence from a file name → the key it is stored under ('186162' or 'Dama')
+WH.stagKeyFromName = (g, name) => {
+  const one = g.stags.find(s => WH.numIn(s[0], name));
+  if (one) return one[0];
+  const lic = g.stags.length ? WH.LICENCES.find(l => l.match.test(name.replace(/summary|daily|monthly/gi, ''))) : null;
+  return lic ? lic.key : '';
+};
+// rec.stags (keys: stag numbers and/or licence names) → { licence: figures };
+// a whole-licence file wins over its single-stag files
+WH.licVals = (stags, g) => {
+  const out = {};
+  if (!stags) return out;
+  for (const l of WH.LICENCES) {
+    if (stags[l.key]) { out[l.key] = stags[l.key]; continue; }
+    const ids = g.stags.filter(s => s[1] === l.key && stags[s[0]]).map(s => s[0]);
+    if (!ids.length) continue;
+    const a = { ids }; WH.NUMK.forEach(f => a[f] = ids.reduce((t, id) => t + (+stags[id][f] || 0), 0));
+    out[l.key] = a;
+  }
+  return out;
+};
 WH.STAG_COL = /^(stag|btag|s tag|tracking code|tracking id|affiliate tag|affiliate id|tag id|partner|affiliate)$/;
 WH.NUMK = ['regs', 'ftds', 'firstDep', 'deposits', 'depositCount', 'depositors', 'ngr', 'ggr', 'active', 'cashout', 'bonusCost', 'logins'];
 WH.isMonthKey = k => /^\d{4}-\d{2}$/.test(k);
@@ -4886,7 +4924,7 @@ WH.save = async (parsed, meta, group, stag) => {
   const monthly = parsed.kind === 'month';
   const T = monthly ? WH.months : WH.rows, P = monthly ? WH.mparts : WH.parts;
   const changed = new Set();
-  const sumStags = rec => WH.NUMK.forEach(f => { rec[f] = Object.values(rec.stags).reduce((a, x) => a + (+x[f] || 0), 0); });
+  const sumStags = (rec, g) => { const lv = Object.values(WH.licVals(rec.stags, g)); WH.NUMK.forEach(f => { rec[f] = lv.reduce((a, x) => a + (+x[f] || 0), 0); }); };
   // whole-group file → the group's figures; single-stag file → added to the group's stag split
   const putGroup = (g, rows, oneStag) => {
     for (const [k, o] of Object.entries(rows)) {
@@ -4895,7 +4933,7 @@ WH.save = async (parsed, meta, group, stag) => {
       const old = day[g.key] || {};
       if (oneStag) {
         const rec = day[g.key] = { ...old, stags: { ...(old.stags || {}), [oneStag]: v } };
-        if (!rec.whole) sumStags(rec);
+        if (!rec.whole) sumStags(rec, g);
       } else day[g.key] = { ...v, whole: true, ...(old.stags ? { stags: old.stags } : {}) };
       changed.add(k);
     }
@@ -5023,19 +5061,20 @@ async function handleReportFiles(fileList) {
         let group = null, stag = '';
         if (!wh.byStag) {
           if (pick === 'all') group = null;
+          else if (pick.includes('|')) { group = WH.group(pick.split('|')[0]); stag = pick.split('|')[1]; }  // one licence / one stag
           else if (pick) group = WH.group(pick);
           else if (/(^|[^a-z])(all|total)([^a-z]|$)/i.test(file.name)) group = null;
           else {
             group = WH.groupFromName(file.name);
             if (!group) { msgs.push(`<span class="err">${DR.esc(file.name)}: not saved</span> — pick who this Tableau file is for (All partners, Roy Boy, Lilly or Artium) in "Tableau file is for" above, then drop it again.`); continue; }
           }
-          // a single stag number in the file name → that stag only
-          const one = group && group.stags.find(s => new RegExp('(^|\\D)' + s[0] + '(\\D|$)').test(file.name));
-          if (one) stag = one[0];
+          // a stag number or licence name in the file name → that stag / licence only
+          if (group && !stag) stag = WH.stagKeyFromName(group, file.name);
         }
         await WH.save(wh, { file: file.name, at: new Date().toISOString() }, group, stag);
+        const stagTxt = !stag ? '' : /^\d+$/.test(stag) ? ` stag ${stag} (${(group.stags.find(s => s[0] === stag) || [, '?'])[1]})` : ` · ${stag} licence`;
         const forWhat = wh.byStag ? ` · split by the stag / partner column`
-          : group ? ` · <b>${DR.esc(group.label)}</b>${stag ? ' stag ' + stag : ''}` : ' · <b>all partners (total)</b>';
+          : group ? ` · <b>${DR.esc(group.label)}${DR.esc(stagTxt)}</b>` : ' · <b>all partners (total)</b>';
         msgs.push((wh.kind === 'month'
           ? `<span class="ok">Tableau monthly: ${keys.length} months loaded</span> (${DR.monthLabel(keys[0])} – ${DR.monthLabel(keys[keys.length - 1])}) from ${DR.esc(file.name)}`
           : `<span class="ok">Tableau daily: ${keys.length} days loaded</span> (${DR.dayLabel(keys[0])} – ${DR.dayLabel(keys[keys.length - 1])}) from ${DR.esc(file.name)}`) + forWhat);
@@ -5690,21 +5729,31 @@ WH.partnerStats = (from, to, smsRows, onlyGroup) => {
   const out = [];
   for (const g of WH.GROUPS) {
     if (onlyGroup && g !== onlyGroup) continue;
-    let vals, inK, n, unit;
+    let ents, unit;   // ents: [{ k: day or month, v: figures }]
     const ds = Object.keys(WH.parts).filter(d => inR(d) && WH.parts[d][g.key]);
-    if (ds.length) {
-      const set = new Set(ds);
-      vals = ds.map(d => WH.parts[d][g.key]); inK = r => set.has(r.d); n = ds.length; unit = 'days';
-    } else {
+    if (ds.length) { ents = ds.map(d => ({ k: d, v: WH.parts[d][g.key] })); unit = 'days'; }
+    else {
       const ms = Object.keys(WH.mparts).filter(m => WH.mparts[m][g.key] && (!from || m + '-01' >= from) && (!to || m <= to.slice(0, 7)));
       if (!ms.length) continue;
-      vals = ms.map(m => WH.mparts[m][g.key]); inK = r => ms.includes(r.d.slice(0, 7)) && inR(r.d); n = ms.length; unit = 'months';
+      ents = ms.map(m => ({ k: m, v: WH.mparts[m][g.key] })); unit = 'months';
     }
-    const tab = {}; WH.NUMK.forEach(f => tab[f] = vals.reduce((a, v) => a + (+v[f] || 0), 0));
-    const stags = {};
-    vals.forEach(v => Object.entries(v.stags || {}).forEach(([s, x]) => { const a = stags[s] || (stags[s] = {}); WH.NUMK.forEach(f => a[f] = (a[f] || 0) + (+x[f] || 0)); }));
-    const sms = DR.sum(smsRows.filter(r => g.partners.includes(r.partner) && inK(r)));
-    out.push({ g, tab, sms, stags, n, unit, late: tab.ftds - sms.sales });
+    // SMS Edge rows on the given day/month keys
+    const smsOn = (keys, brands) => {
+      const set = new Set(keys);
+      return DR.sum(smsRows.filter(r => g.partners.includes(r.partner) && (!brands || brands.includes(r.brand)) &&
+        (unit === 'days' ? set.has(r.d) : set.has(r.d.slice(0, 7)) && inR(r.d))));
+    };
+    const tab = {}; WH.NUMK.forEach(f => tab[f] = ents.reduce((a, e) => a + (+e.v[f] || 0), 0));
+    const sms = smsOn(ents.map(e => e.k));
+    // Roy Boy: per licence — its stag files vs same-day sales of Roy Boy lists on that licence's brands
+    const lics = !g.stags.length ? [] : WH.LICENCES.map(l => {
+      const have = ents.map(e => ({ k: e.k, lv: WH.licVals(e.v.stags, g)[l.key] })).filter(e => e.lv);
+      const lt = have.length ? {} : null;
+      if (lt) WH.NUMK.forEach(f => lt[f] = have.reduce((a, e) => a + (+e.lv[f] || 0), 0));
+      const ls = smsOn(have.length ? have.map(e => e.k) : ents.map(e => e.k), l.brands);
+      return { l, tab: lt, sms: ls, n: have.length, late: lt ? lt.ftds - ls.sales : null };
+    });
+    out.push({ g, tab, sms, lics, n: ents.length, unit, late: tab.ftds - sms.sales });
   }
   return out;
 };
@@ -5728,10 +5777,15 @@ function renderStagCard(rows, day, cur, days) {
     <td>${x.share != null ? x.share : x.late > 0 && posLate ? Math.round(x.late / posLate * 100) + '%' : m('—')}</td>
     <td>${DR.eur(x.sms.spend)}</td><td>${DR.eur(x.tab.ftds ? x.sms.spend / x.tab.ftds : null)}</td><td>${DR.eur(x.sms.cpa)}</td>
     <td>${DR.eur(x.tab.firstDep)}</td><td>${DR.eur(x.tab.ngr)}</td></tr>`;
-  const stagRows = x => x.g.stags.filter(([s]) => x.stags[s]).map(([s, lbl]) => {
-    const t = x.stags[s];
-    return `<tr class="stag-sub"><td>↳ ${s} · ${DR.esc(lbl)}</td><td></td><td>${DR.int(t.regs)}</td><td></td><td>${DR.int(t.ftds)}</td><td></td><td></td>
-      <td>${x.tab.ftds ? Math.round(t.ftds / x.tab.ftds * 100) + '% of FTDs' : ''}</td><td></td><td></td><td></td><td>${DR.eur(t.firstDep)}</td><td>${DR.eur(t.ngr)}</td></tr>`;
+  // Roy Boy licence rows: Tableau from per-licence (or per-stag) files when uploaded; SMS Edge always
+  const stagRows = x => x.lics.filter(L => L.tab || L.sms.campaigns).map(L => {
+    const t = L.tab, ids = x.g.stags.filter(s => s[1] === L.l.key).map(s => s[0]).join(' + ');
+    const tip = `Stags ${ids} · brands ${L.l.brands.map(brandFullName).join(', ') || 'none in SMS Edge'}`;
+    return `<tr class="stag-sub" title="${DR.esc(tip)}"><td>↳ ${DR.esc(L.l.key)} <span class="m">${DR.esc(L.l.brands.join(', ') || 'no brands')}</span></td><td>${t ? L.n + (x.unit === 'months' ? ' mo' : ' d') : ''}</td>
+      <td>${t ? DR.int(t.regs) : m('—')}</td><td>${DR.int(L.sms.leads)}</td><td>${t ? DR.int(t.ftds) : m('—')}</td><td>${DR.int(L.sms.sales)}</td>
+      <td>${t ? lateCell(L.late) : m('needs licence file')}</td><td>${t && x.tab.ftds ? Math.round(t.ftds / x.tab.ftds * 100) + '% of FTDs' : ''}</td>
+      <td>${DR.eur(L.sms.spend)}</td><td>${t ? DR.eur(t.ftds ? L.sms.spend / t.ftds : null) : ''}</td><td>${DR.eur(L.sms.cpa)}</td>
+      <td>${t ? DR.eur(t.firstDep) : ''}</td><td>${t ? DR.eur(t.ngr) : ''}</td></tr>`;
   }).join('');
   let html = stats.map(x => row(`<b>${DR.esc(x.g.label)}</b>`, x) + stagRows(x)).join('');
   if (stats.length > 1) {
@@ -6111,23 +6165,31 @@ function updateTableauKPI() {
   const from = val('dateFrom'), to = val('dateTo');
   const filtered = ['countryFilter', 'brandFilter', 'listFilter', 'typeFilter'].some(id => val(id));
   const inR = d => d && (!from || d >= from) && (!to || d <= to);
-  // Partner filter → that partner's stag-filtered Tableau files (Lilly's include Hanni and BD)
+  // Partner filter → that partner's stag-filtered Tableau files (Lilly's include Hanni and BD).
+  // Roy Boy + a brand → that brand's licence (Tableau per licence covers all its brands).
   const partner = val('partnerFilter');
   if (partner) {
     const g = WH.groupOfPartner(partner);
-    if (filtered || !g) {
-      vEl.innerText = '—'; vEl.title = '';
-      sEl.innerText = filtered ? 'Clear country / brand / list filters (Tableau has day totals only)' : `No Tableau stag files for ${partner}`;
-      return;
-    }
+    const brand = val('brandFilter');
+    const lic = brand && g && g.stags.length ? WH.LICENCES.find(l => l.brands.includes(brand)) : null;
+    const otherF = ['countryFilter', 'listFilter', 'typeFilter'].some(id => val(id)) || (brand && !lic);
+    const none = msg => { vEl.innerText = '—'; vEl.title = ''; sEl.innerText = msg; };
+    if (!g) return none(`No Tableau stag files for ${partner}`);
+    if (otherF) return none('Clear country / list / type filters (Tableau has day totals only)');
     const smsRows = campaigns.filter(c => /^\d{4}-\d{2}-\d{2}/.test(c.date || '')).map(c => ({ ...c, d: c.date.slice(0, 10) }));
     const x = WH.partnerStats(from, to, smsRows, g)[0];
-    if (!x) { vEl.innerText = '—'; vEl.title = ''; sEl.innerText = `No ${g.label} Tableau file for these dates`; return; }
-    const grp = g.partners.length > 1 ? ` (${g.label})` : '';
-    vEl.innerText = fmtN(x.tab.ftds);
-    vEl.title = `${g.label} stags · Tableau FTDs over ${x.n} ${x.unit}: ${x.tab.ftds}\nSMS Edge same-day sales from ${g.partners.join(' / ')} lists on those ${x.unit}: ${x.sms.sales}\nLate conversions: ${x.late >= 0 ? '+' : ''}${x.late}` +
-      (x.tab.ftds ? `\nCost per FTD incl. late: €${fmtN(Math.round(x.sms.spend))} ÷ ${x.tab.ftds} = €${(x.sms.spend / x.tab.ftds).toFixed(2)}` : '');
-    sEl.innerText = `${fmtN(x.sms.sales)} same-day · ${x.late >= 0 ? '+' : ''}${fmtN(x.late)} late` + (x.tab.ftds ? ` · €${(x.sms.spend / x.tab.ftds).toFixed(2)}/FTD` : '') + grp;
+    if (!x) return none(`No ${g.label} Tableau file for these dates`);
+    let t = x.tab, s = x.sms, late = x.late, n = x.n, what = `${g.label} stags`, from_ = `${g.partners.join(' / ')} lists`;
+    const grp = lic ? ` (${lic.key}: ${lic.brands.join(', ')})` : g.partners.length > 1 ? ` (${g.label})` : '';
+    if (lic) {
+      const L = x.lics.find(y => y.l === lic);
+      if (!L || !L.tab) return none(`No ${lic.key} licence file for these dates (brand ${brand} is under ${lic.key})`);
+      t = L.tab; s = L.sms; late = L.late; n = L.n; what = `Roy Boy ${lic.key} stags`; from_ = `Roy Boy lists on ${lic.brands.join(', ')}`;
+    }
+    vEl.innerText = fmtN(t.ftds);
+    vEl.title = `${what} · Tableau FTDs over ${n} ${x.unit}: ${t.ftds}\nSMS Edge same-day sales from ${from_} on those ${x.unit}: ${s.sales}\nLate conversions: ${late >= 0 ? '+' : ''}${late}` +
+      (t.ftds ? `\nCost per FTD incl. late: €${fmtN(Math.round(s.spend))} ÷ ${t.ftds} = €${(s.spend / t.ftds).toFixed(2)}` : '');
+    sEl.innerText = `${fmtN(s.sales)} same-day · ${late >= 0 ? '+' : ''}${fmtN(late)} late` + (t.ftds ? ` · €${(s.spend / t.ftds).toFixed(2)}/FTD` : '') + grp;
     return;
   }
   const days = Object.keys(WH.rows).filter(inR);
