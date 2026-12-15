@@ -623,6 +623,14 @@ tbody tr:hover{background:#F8FAFC}
       .dr-drop{border:2px dashed #93C5FD;background:#F8FBFF;border-radius:12px;padding:14px 18px;cursor:pointer;font-size:13px;color:#334155;transition:background .15s}
       .dr-drop.over{background:#DBEAFE;border-color:#1D4ED8}
       .dr-drop-status{font-size:12px;color:#64748B;margin-top:6px}
+      .dr-drop-stag{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px;cursor:default}
+      .dr-stag-hint{font-size:11px;color:#64748B}
+      .stag-sub td{color:#64748B;font-size:12px}
+      .stag-sub td:first-child{padding-left:22px}
+      .stag-map{margin-top:12px;border-top:1px solid #E2E8F0;padding-top:10px;font-size:12px}
+      .stag-map-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:4px 0}
+      .stag-map-row b{width:90px}
+      .stag-map-row label{display:inline-flex;gap:4px;align-items:center;cursor:pointer}
       .dr-drop-status .ok{color:#16A34A;font-weight:600}.dr-drop-status .err{color:#DC2626;font-weight:600}
       .dr-table .m{color:#94A3B8}
       .dr-tile.wh{background:#FFFBEB;border-color:#FDE68A}
@@ -678,6 +686,17 @@ tbody tr:hover{background:#F8FAFC}
     <div class="dr-drop" id="dr-drop" onclick="document.getElementById('dr-file').click()">
       <input type="file" id="dr-file" accept=".csv,.tsv,.txt,.xlsx,.xls,.xlsm" multiple style="display:none" onchange="handleReportFiles(this.files); this.value=''">
       <div class="dr-drop-main">📥 <b>Drop files here</b> or click to choose: <b>Tableau</b> Daily Summary and/or Monthly Summary, and/or the <b>SMS Edge</b> campaigns export. CSV or Excel, several at once.</div>
+      <div class="dr-drop-stag" onclick="event.stopPropagation()">
+        <label class="dr-pick">Tableau file is for <select id="dr-stag-for" title="A Tableau export filtered by one Roy Boy stag is stored under that stag, so late conversions can be split by partner">
+          <option value="auto">Stag in the file name, else all stags</option>
+          <option value="all">All stags (total)</option>
+          <optgroup label="Hollycorn"><option value="173987">173987 · Hollycorn (old)</option><option value="186162">186162 · Hollycorn (new)</option></optgroup>
+          <optgroup label="Dama"><option value="173988">173988 · Dama (old)</option><option value="186167">186167 · Dama (new)</option></optgroup>
+          <optgroup label="Kanawaki"><option value="173989">173989 · Kanawaki (old)</option><option value="186168">186168 · Kanawaki (new)</option></optgroup>
+          <optgroup label="SP"><option value="175550">175550 · SP</option></optgroup>
+        </select></label>
+        <span class="dr-stag-hint">Tip: put the stag number in the file name (e.g. <i>Daily Summary 186162.csv</i>) to drop several stag files at once.</span>
+      </div>
       <div class="dr-drop-status" id="dr-wh-status"></div>
     </div>
 
@@ -801,6 +820,22 @@ tbody tr:hover{background:#F8FAFC}
         <thead><tr><th>Month</th><th>Spend</th><th>SMS leads</th><th>Tableau regs</th><th>SMS sales</th><th>Tableau FTDs</th><th>Late FTDs</th><th>Cost per FTD</th><th>First deposits</th><th>All deposits</th><th>NGR</th><th>NGR ÷ spend</th><th>Tableau source</th></tr></thead>
         <tbody id="dr-mon"></tbody>
       </table></div>
+    </div>
+
+    <div class="card" id="dr-stag-card" style="margin-top:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <div class="card-title dr-ct" id="dr-stag-title">Late conversions by partner stag</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span id="dr-per-stags" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"></span>
+          <button type="button" class="tg-btn" onclick="DR.stagEdit = !DR.stagEdit; renderDailyReport()">✎ Brands per partner</button>
+        </div>
+      </div>
+      <div class="dr-sub">Tableau FTDs from exports filtered by each Roy Boy stag (old and new), against SMS Edge same-day sales for that partner's brands on the same days. "Late" = Tableau minus SMS Edge: the conversions to allocate to that partner. Spend and cost per FTD use that partner's brands.</div>
+      <div class="dr-wrap"><table class="dr-table">
+        <thead><tr><th>Partner / stag</th><th>Brands</th><th>Days</th><th>Tableau regs</th><th>Tableau FTDs</th><th>SMS same-day sales</th><th>Late FTDs</th><th>Share of late</th><th>Spend</th><th>Cost per FTD</th><th>First deposits</th><th>NGR</th></tr></thead>
+        <tbody id="dr-stag"></tbody>
+      </table></div>
+      <div id="dr-stag-map"></div>
     </div>
 
     <div class="card" id="dr-cmp-card" style="margin-top:16px;display:none">
@@ -4713,7 +4748,29 @@ WH.FIELDS = {
   'depositors': 'depositors', 'ngr': 'ngr', 'ggr': 'ggr', 'active players': 'active',
   'cashout amount': 'cashout', 'bonus cost': 'bonusCost', 'logins': 'logins'
 };
-WH.norm = h => String(h == null ? '' : h).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+// Roy Boy partner stags (Afilka). Each partner has an old and a new stag; a
+// Tableau export filtered by one stag is stored under that stag, so late
+// conversions can be split by partner. Brands per partner: WH.stagMap.
+WH.STAGS = [
+  { id: '173987', partner: 'Hollycorn', gen: 'old' }, { id: '186162', partner: 'Hollycorn', gen: 'new' },
+  { id: '173988', partner: 'Dama', gen: 'old' },      { id: '186167', partner: 'Dama', gen: 'new' },
+  { id: '173989', partner: 'Kanawaki', gen: 'old' },  { id: '186168', partner: 'Kanawaki', gen: 'new' },
+  { id: '175550', partner: 'SP', gen: 'old' },
+];
+WH.PARTNERS = [...new Set(WH.STAGS.map(s => s.partner))];
+WH.stagInfo = id => WH.STAGS.find(s => s.id === String(id)) || { id: String(id), partner: 'Other stags', gen: '' };
+WH.stagLabel = id => { const s = WH.stagInfo(id); return `${s.id} · ${s.partner}${s.gen ? ' (' + s.gen + ')' : ''}`; };
+WH.STAG_COL = /^(stag|btag|s tag|tracking code|tracking id|affiliate tag|affiliate id|tag id)$/;
+// Stag from a file name: a known stag number, or "stag 12345" / "stag_12345"
+WH.stagFromName = name => {
+  const known = WH.STAGS.find(s => new RegExp('(^|\\D)' + s.id + '(\\D|$)').test(name));
+  if (known) return known.id;
+  const m = String(name).match(/stag[\s_\-=:]*(\d{4,})/i);
+  return m ? m[1] : '';
+};
+WH.stagMap = {};  // { Hollycorn: ['SU', 'PM'], ... } — SMS Edge brand codes per partner
+WH.NUMK = ['regs', 'ftds', 'firstDep', 'deposits', 'depositCount', 'depositors', 'ngr', 'ggr', 'active', 'cashout', 'bonusCost', 'logins'];
+WH.norm = h =>String(h == null ? '' : h).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 // The period column: "Date"/"Day" (daily export) or anything with "month" in it ("Month of Month", "Month")
 WH.periodCol = n => { const d = n.findIndex(h => h === 'date' || h === 'day'); return d >= 0 ? { i: d, kind: 'day' } : (n.findIndex(h => /\bmonth\b/.test(h)) >= 0 ? { i: n.findIndex(h => /\bmonth\b/.test(h)), kind: 'month' } : null); };
 WH.isHeader = row => { const n = (row || []).map(WH.norm); return !!WH.periodCol(n) && (n.includes('ftds') || n.includes('registrations')); };
@@ -4752,6 +4809,21 @@ WH.parse = (aoa) => {
   if (hi < 0) return null;
   const hdr = aoa[hi], n = hdr.map(WH.norm), pc = WH.periodCol(n), idx = {};
   hdr.forEach((h, i) => { const k = WH.FIELDS[WH.norm(h)]; if (k && k !== 'date' && idx[k] == null) idx[k] = i; });
+  // A stag column (one file covering several stags) → rows per stag, summed per day
+  const si = n.findIndex(h => WH.STAG_COL.test(h));
+  if (si >= 0) {
+    const body = aoa.slice(hi + 1).filter(r => r && r[pc.i] !== '' && r[pc.i] != null);
+    const dmy = body.some(r => { const m = String(r[pc.i]).match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-]\d/); return m && +m[1] > 12; });
+    const byStag = {};
+    body.forEach(r => {
+      const key = pc.kind === 'month' ? WH.toMonth(r[pc.i], dmy) : WH.toISO(r[pc.i], dmy);
+      const s = String(r[si] == null ? '' : r[si]).trim().replace(/\.0+$/, '');
+      if (!key || !s || /total/i.test(s)) return;
+      const o = ((byStag[s] = byStag[s] || {})[key] = byStag[s][key] || {});
+      for (const [k, i] of Object.entries(idx)) o[k] = (o[k] || 0) + WH.num(r[i]);
+    });
+    return { kind: pc.kind, rows: Object.assign({}, ...Object.values(byStag)), byStag };
+  }
   const body = aoa.slice(hi + 1).filter(r => r && r[pc.i] !== '' && r[pc.i] != null);
   // US (M/D) unless any day-first value (first part > 12) shows the file is D/M
   const dmy = body.some(r => { const m = String(r[pc.i]).match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-]\d/); return m && +m[1] > 12; });
@@ -4767,8 +4839,10 @@ WH.parse = (aoa) => {
   });
   return { kind: pc.kind, rows };
 };
+WH.MAPKEY = '_stagmap';  // the brand-per-partner mapping lives in tableau_monthly under this key
+WH.persistLocal = () => { try { localStorage.setItem(WH.LS, JSON.stringify({ rows: WH.rows, months: WH.months, meta: WH.meta, stagMap: WH.stagMap })); } catch (e) {} };
 WH.load = async () => {
-  try { const j = JSON.parse(localStorage.getItem(WH.LS) || 'null'); if (j) { WH.rows = j.rows || {}; WH.months = j.months || {}; WH.meta = j.meta || null; } } catch (e) {}
+  try { const j = JSON.parse(localStorage.getItem(WH.LS) || 'null'); if (j) { WH.rows = j.rows || {}; WH.months = j.months || {}; WH.meta = j.meta || null; WH.stagMap = j.stagMap || {}; } } catch (e) {}
   if (typeof sb !== 'undefined' && sb) {
     for (const [table, key, target] of [['tableau_daily', 'day', 'rows'], ['tableau_monthly', 'month', 'months']]) {
       try {
@@ -4782,27 +4856,62 @@ WH.load = async () => {
             const src = (WH.meta && WH.meta.file) || 'browser upload', at = (WH.meta && WH.meta.at) || new Date().toISOString();
             try { await sb.from(table).upsert(local.map(([k, d]) => ({ [key]: k, data: d, source: src, uploaded_at: at })), { onConflict: key }); } catch (e) {}
           }
-          data.forEach(r => { WH[target][r[key]] = r.data; });
-          const latest = data.reduce((m, r) => (!m || r.uploaded_at > m.uploaded_at ? r : m), null);
+          const real = data.filter(r => r[key] !== WH.MAPKEY);
+          const map = data.find(r => r[key] === WH.MAPKEY);
+          if (map && map.data && map.data.map) WH.stagMap = map.data.map;
+          real.forEach(r => { WH[target][r[key]] = r.data; });
+          const latest = real.reduce((m, r) => (!m || r.uploaded_at > m.uploaded_at ? r : m), null);
           if (latest && (!WH.meta || latest.uploaded_at > WH.meta.at)) WH.meta = { file: latest.source, at: latest.uploaded_at };
         }
       } catch (e) {}
     }
   }
 };
-WH.save = async (parsed, meta) => {
+// parsed = WH.parse(...); stag = '' for an all-stags (total) file, or the stag id.
+// Per-stag rows go into row.stags[stag]; a day/month that only has stag files gets
+// its totals as the sum of those stags (fromStags), and an all-stags file later
+// replaces the totals but keeps the per-stag split.
+WH.save = async (parsed, meta, stag) => {
   const monthly = parsed.kind === 'month';
-  Object.assign(monthly ? WH.months : WH.rows, parsed.rows);
+  const T = monthly ? WH.months : WH.rows;
+  const changed = new Set();
+  const applyStag = (s, rows) => {
+    for (const [k, o] of Object.entries(rows)) {
+      const { raw, ...v } = o;
+      const r = T[k] || (T[k] = { fromStags: true });
+      r.stags = { ...(r.stags || {}), [s]: v };
+      if (r.fromStags) WH.NUMK.forEach(f => { r[f] = Object.values(r.stags).reduce((a, x) => a + (+x[f] || 0), 0); });
+      changed.add(k);
+    }
+  };
+  if (parsed.byStag) Object.entries(parsed.byStag).forEach(([s, rows]) => applyStag(s, rows));
+  else if (stag) applyStag(stag, parsed.rows);
+  else for (const [k, o] of Object.entries(parsed.rows)) {
+    const old = T[k];
+    T[k] = { ...o };
+    if (old && old.stags) T[k].stags = old.stags;
+    changed.add(k);
+  }
   WH.meta = meta;
-  try { localStorage.setItem(WH.LS, JSON.stringify({ rows: WH.rows, months: WH.months, meta })); } catch (e) {}
+  WH.persistLocal();
   if (typeof sb !== 'undefined' && sb) {
     try {
       const key = monthly ? 'month' : 'day';
-      const payload = Object.entries(parsed.rows).map(([k, data]) => ({ [key]: k, data, source: meta.file, uploaded_at: meta.at }));
+      const payload = [...changed].map(k => ({ [key]: k, data: T[k], source: meta.file, uploaded_at: meta.at }));
       const { error } = await sb.from(monthly ? 'tableau_monthly' : 'tableau_daily').upsert(payload, { onConflict: key });
       WH.db = !error;
     } catch (e) { WH.db = false; }
   }
+};
+WH.saveMap = async () => {
+  WH.persistLocal();
+  if (typeof sb !== 'undefined' && sb) {
+    try {
+      const { error } = await sb.from('tableau_monthly').upsert([{ month: WH.MAPKEY, data: { map: WH.stagMap }, source: 'stag mapping', uploaded_at: new Date().toISOString() }], { onConflict: 'month' });
+      return !error;
+    } catch (e) { return false; }
+  }
+  return false;
 };
 
 let _xlsxPromise = null;
@@ -4891,10 +5000,15 @@ async function handleReportFiles(fileList) {
       if (wh) {
         const keys = Object.keys(wh.rows).sort();
         if (!keys.length) throw new Error('no dated rows found');
-        await WH.save(wh, { file: file.name, at: new Date().toISOString() });
-        msgs.push(wh.kind === 'month'
+        // Which stag is this file? picker → file name → all stags (total)
+        const pick = (document.getElementById('dr-stag-for') || {}).value || 'auto';
+        const stag = wh.byStag ? '' : pick === 'all' ? '' : pick !== 'auto' ? pick : WH.stagFromName(file.name);
+        await WH.save(wh, { file: file.name, at: new Date().toISOString() }, stag);
+        const forWhat = wh.byStag ? ` · stags ${Object.keys(wh.byStag).map(s => DR.esc(WH.stagLabel(s))).join(', ')}`
+          : stag ? ` · stag <b>${DR.esc(WH.stagLabel(stag))}</b>` : ' · all stags (total)';
+        msgs.push((wh.kind === 'month'
           ? `<span class="ok">Tableau monthly: ${keys.length} months loaded</span> (${DR.monthLabel(keys[0])} – ${DR.monthLabel(keys[keys.length - 1])}) from ${DR.esc(file.name)}`
-          : `<span class="ok">Tableau daily: ${keys.length} days loaded</span> (${DR.dayLabel(keys[0])} – ${DR.dayLabel(keys[keys.length - 1])}) from ${DR.esc(file.name)}`);
+          : `<span class="ok">Tableau daily: ${keys.length} days loaded</span> (${DR.dayLabel(keys[0])} – ${DR.dayLabel(keys[keys.length - 1])}) from ${DR.esc(file.name)}`) + forWhat);
         continue;
       }
       const hdr = (aoa.find(r => r.some(c => String(c).trim())) || []).map(c => String(c).trim());
@@ -4971,11 +5085,12 @@ const DR = {
   // ── Period pickers (Campaigns sent, By brand / By country, trend chart) ──
   // mode: day = report day · mtd = this month to date · month = a month · date = one date ·
   //       range = from/to · last30 = last 30 send days (chart only)
-  P: { camps: { mode: 'day' }, brands: { mode: 'mtd' }, trend: { mode: 'last30' } },
+  P: { camps: { mode: 'day' }, brands: { mode: 'mtd' }, trend: { mode: 'last30' }, stags: { mode: 'mtd' } },
   PER_MODES: {
     camps: [['day', 'Report day'], ['mtd', 'Month to date'], ['month', 'A month'], ['date', 'A date'], ['range', 'Date range']],
     brands: [['mtd', 'Month to date'], ['day', 'Report day'], ['month', 'A month'], ['date', 'A date'], ['range', 'Date range']],
     trend: [['last30', 'Last 30 send days'], ['mtd', 'Month to date'], ['month', 'A month'], ['range', 'Date range']],
+    stags: [['mtd', 'Month to date'], ['month', 'A month'], ['day', 'Report day'], ['date', 'A date'], ['range', 'Date range']],
   },
   setPer(key, field, value) {
     const p = DR.P[key];
@@ -5232,6 +5347,7 @@ function renderDailyReport() {
     monStats.map(r => monRow(DR.monthLabel(r.m) + (r.m === monthKey ? ' (so far)' : ''), r.s.campaigns ? r.s : null, r.w, r.src, r.m === monthKey ? 'background:#EFF6FF' : '')).join('') +
     (tS ? monRow(`<b>Total · months with SMS Edge sends (${both.length})</b>`, tS, tW, '', 'border-top:2px solid #CBD5E1;font-weight:600') : '') +
     (allW.length > both.length ? monRow(`<b>Total · all Tableau months (${allW.length})</b>`, null, addUp(allW.map(r => r.w)), '', 'font-weight:600') : '');
+renderStagCard(rows, day, cur, days);
 
   // Day-by-day comparison (last 30 calendar days to the report day)
   document.getElementById('dr-cmp-card').style.display = hasWH ? '' : 'none';
@@ -5532,6 +5648,107 @@ function paintFindingsActions() {
   if (st) st.innerHTML = NOTES.items.length
     ? (NOTES.db ? 'Your notes are saved for everyone.' : 'Your notes are saved in this browser only. <span title="Run docs/tableau_data.sql in Supabase to share them">Run the setup SQL to share them.</span>')
     : '';
+}
+
+// ── LATE CONVERSIONS BY PARTNER STAG (Daily Report) ──
+// Tableau rows carry a per-stag split (row.stags) when stag-filtered exports were
+// dropped in. Per partner: Tableau FTDs over the days its stags cover vs SMS Edge
+// same-day sales of the partner's brands (WH.stagMap) on those days → late FTDs.
+function renderStagCard(rows, day, cur, days) {
+  const body = document.getElementById('dr-stag');
+  if (!body) return;
+  const R = DR.resolvePer('stags', day, cur, days);
+  DR.perControls('stags', day, cur);
+  document.getElementById('dr-stag-title').textContent = `Late conversions by partner stag · ${R.label}`;
+  const monthEnd = m => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).toISOString().slice(0, 10);
+  // Daily stag rows in the period; none → monthly stag rows for months starting inside it
+  let recs = Object.keys(WH.rows).filter(d => d >= R.from && d <= R.to && WH.rows[d].stags)
+    .map(d => ({ key: d, stags: WH.rows[d].stags, inKey: r => r.d === d }));
+  let unit = 'days';
+  if (!recs.length) {
+    recs = Object.keys(WH.months).filter(m => WH.months[m].stags && m + '-01' >= R.from && m + '-01' <= R.to)
+      .map(m => ({ key: m, stags: WH.months[m].stags, inKey: r => r.d.startsWith(m) && r.d <= (monthEnd(m) < R.to ? monthEnd(m) : R.to) }));
+    unit = 'months';
+  }
+  const smsRows = rows.filter(r => r.d <= cur);
+  const add = (a, v) => { ['regs', 'ftds', 'firstDep', 'ngr'].forEach(k => a[k] = (a[k] || 0) + (+v[k] || 0)); return a; };
+  // per stag and per partner
+  const stagAgg = {}, partners = {};
+  recs.forEach(rec => Object.entries(rec.stags).forEach(([s, v]) => {
+    const st = stagAgg[s] || (stagAgg[s] = { keys: new Set() });
+    add(st, v); st.keys.add(rec.key);
+    const p = WH.stagInfo(s).partner;
+    const P = partners[p] || (partners[p] = { recs: new Map(), stags: new Set() });
+    add(P, v); P.recs.set(rec.key, rec); P.stags.add(s);
+  }));
+  const order = [...WH.PARTNERS, ...Object.keys(partners).filter(p => !WH.PARTNERS.includes(p))].filter(p => partners[p]);
+  const brandsOf = p => WH.stagMap[p] || [];
+  const smsFor = p => {
+    const P = partners[p], bs = brandsOf(p);
+    if (!bs.length) return null;
+    const rs = smsRows.filter(r => bs.includes(r.brand) && [...P.recs.values()].some(rec => rec.inKey(r)));
+    return DR.sum(rs);
+  };
+  const stats = order.map(p => ({ p, P: partners[p], s: smsFor(p) }));
+  stats.forEach(x => { x.late = x.s ? x.P.ftds - x.s.sales : null; });
+  const posLate = stats.reduce((a, x) => a + (x.late > 0 ? x.late : 0), 0);
+  const m = v => `<span class="m">${v}</span>`;
+  const stagRows = x => [...x.P.stags].sort((a, b) => WH.stagInfo(a).gen.localeCompare(WH.stagInfo(b).gen) || a.localeCompare(b)).map(s => {
+    const st = stagAgg[s], inf = WH.stagInfo(s);
+    return `<tr class="stag-sub"><td>↳ ${DR.esc(s)}${inf.gen ? ' · ' + inf.gen : ''}</td><td></td><td>${st.keys.size}</td><td>${DR.int(st.regs)}</td><td>${DR.int(st.ftds)}</td>
+      <td>${m('—')}</td><td>${m('—')}</td><td>${x.P.ftds ? Math.round(st.ftds / x.P.ftds * 100) + '% of FTDs' : '—'}</td><td>${m('—')}</td><td>${m('—')}</td><td>${DR.eur(st.firstDep)}</td><td>${DR.eur(st.ngr)}</td></tr>`;
+  }).join('');
+  const lateCell = n => n == null ? m('set brands') : `<b style="color:${n > 0 ? '#7C3AED' : '#64748B'}">${n >= 0 ? '+' : ''}${DR.int(n)}</b>`;
+  const partnerRow = x => {
+    const bs = brandsOf(x.p);
+    return `<tr style="font-weight:600"><td>${DR.esc(x.p)}</td><td style="font-weight:400">${bs.length ? DR.esc(bs.join(', ')) : m('not set')}</td><td>${x.P.recs.size}</td>
+      <td>${DR.int(x.P.regs)}</td><td>${DR.int(x.P.ftds)}</td><td>${x.s ? DR.int(x.s.sales) : m('—')}</td><td>${lateCell(x.late)}</td>
+      <td>${x.late > 0 && posLate ? Math.round(x.late / posLate * 100) + '%' : m('—')}</td><td>${x.s ? DR.eur(x.s.spend) : m('—')}</td>
+      <td>${x.s && x.P.ftds ? DR.eur(x.s.spend / x.P.ftds) : m('—')}</td><td>${DR.eur(x.P.firstDep)}</td><td>${DR.eur(x.P.ngr)}</td></tr>` + stagRows(x);
+  };
+  if (!stats.length) {
+    const any = Object.values(WH.rows).some(r => r.stags) || Object.values(WH.months).some(r => r.stags);
+    body.innerHTML = `<tr><td colspan="12" class="dr-empty">${any ? 'No stag data in this period.' : 'No stag files yet. Export the Tableau Daily Summary filtered by one stag, pick the stag in the box at the top (or put the stag number in the file name) and drop it in.'}</td></tr>`;
+  } else {
+    const T = stats.reduce((a, x) => add(a, x.P), {});
+    const mapped = stats.filter(x => x.s);
+    const tS = mapped.length ? mapped.reduce((a, x) => ({ sales: a.sales + x.s.sales, spend: a.spend + x.s.spend, ftds: a.ftds + x.P.ftds }), { sales: 0, spend: 0, ftds: 0 }) : null;
+    const tLate = mapped.length ? mapped.reduce((a, x) => a + x.late, 0) : null;
+    const allKeys = new Set(stats.flatMap(x => [...x.P.recs.keys()]));
+    body.innerHTML = stats.map(partnerRow).join('') +
+      `<tr style="border-top:2px solid #CBD5E1;font-weight:600"><td>Total</td><td></td><td>${allKeys.size}</td><td>${DR.int(T.regs)}</td><td>${DR.int(T.ftds)}</td>
+        <td>${tS ? DR.int(tS.sales) : m('—')}</td><td>${lateCell(tLate)}${mapped.length < stats.length ? m(' (mapped partners)') : ''}</td><td></td><td>${tS ? DR.eur(tS.spend) : m('—')}</td>
+        <td>${tS && tS.ftds ? DR.eur(tS.spend / tS.ftds) : m('—')}</td><td>${DR.eur(T.firstDep)}</td><td>${DR.eur(T.ngr)}</td></tr>` +
+      (unit === 'months' ? `<tr><td colspan="12" class="m">From monthly stag files (no daily stag rows in this period).</td></tr>` : '');
+  }
+  renderStagMap();
+}
+function renderStagMap() {
+  const el = document.getElementById('dr-stag-map');
+  if (!el) return;
+  const codes = ALL_KNOWN_BRAND_CODES;
+  const used = new Set(Object.values(WH.stagMap).flat());
+  const missing = codes.filter(c => !used.has(c));
+  if (!DR.stagEdit) {
+    el.innerHTML = `<div class="stag-map m">` + (used.size
+      ? `Brands per partner: ${WH.PARTNERS.map(p => `<b>${p}</b> ${(WH.stagMap[p] || []).join(', ') || '—'}`).join(' · ')}` + (missing.length ? ` · not assigned: ${missing.join(', ')}` : '')
+      : 'Set which SMS Edge brands belong to each partner (✎ Brands per partner) to see same-day sales and late FTDs per partner.') + '</div>';
+    return;
+  }
+  el.innerHTML = `<div class="stag-map">` + WH.PARTNERS.map(p => `<div class="stag-map-row"><b>${p}</b>` +
+      codes.map(c => `<label title="${DR.esc(brandFullName(c))}"><input type="checkbox" data-p="${p}" data-b="${c}"${(WH.stagMap[p] || []).includes(c) ? ' checked' : ''}>${c}</label>`).join('') + '</div>').join('') +
+    `<div class="stag-map-row"><button type="button" class="topbar-btn" onclick="saveStagMap()">Save</button><button type="button" class="tg-btn" onclick="DR.stagEdit = false; renderDailyReport()">Cancel</button>
+     <span class="m" id="stag-map-msg">${codes.map(c => `${c} = ${DR.esc(brandFullName(c))}`).join(' · ')}</span></div></div>`;
+}
+async function saveStagMap() {
+  const map = {};
+  document.querySelectorAll('#dr-stag-map input[data-p]').forEach(i => { if (i.checked) (map[i.dataset.p] = map[i.dataset.p] || []).push(i.dataset.b); });
+  WH.stagMap = map;
+  DR.stagEdit = false;
+  const shared = await WH.saveMap();
+  renderDailyReport();
+  const msg = document.getElementById('dr-stag-map').firstElementChild;
+  if (msg) msg.insertAdjacentHTML('beforeend', shared ? ' · <b style="color:#16A34A">saved for everyone</b>' : ' · <b style="color:#DC2626">saved in this browser only</b>');
 }
 
 function renderWarehouseStatus() {
