@@ -690,15 +690,9 @@ tbody tr:hover{background:#F8FAFC}
         <label class="dr-pick">Tableau file is for <select id="dr-stag-for" title="Tableau exports filtered by a partner's stags are kept apart from the all-partners total, so late conversions can be allocated per partner">
           <option value="">— choose —</option>
           <option value="all">All partners (total)</option>
-          <option value="Roy Boy">Roy Boy stags (old + new)</option>
-          <optgroup label="Roy Boy · one licence (old + new stag)">
-            <option value="Roy Boy|Hollycorn">Roy Boy · Hollycorn (173987 + 186162)</option>
-            <option value="Roy Boy|Dama">Roy Boy · Dama (173988 + 186167)</option>
-            <option value="Roy Boy|Kanawaki">Roy Boy · Kanawaki (173989 + 186168)</option>
-            <option value="Roy Boy|SP">Roy Boy · SP (175550)</option>
-          </optgroup>
-          <option value="Lilly">Lilly stags (incl. Hanni, BD)</option>
-          <option value="Artium">Artium stags</option>
+          <option value="Roy Boy">Roy Boy · all stags (old + new)</option>
+          <option value="Lilly">Lilly · all stags (old + new) · incl. Hanni, BD</option>
+          <option value="Artium">Artium · all stags (old + new)</option>
         </select></label>
         <span class="dr-stag-hint">Or name the file after the partner (e.g. <i>Daily Summary Roy Boy.csv</i>, <i>Monthly Summary total.csv</i>). Files with no choice and no name match are not saved.</span>
       </div>
@@ -830,7 +824,10 @@ tbody tr:hover{background:#F8FAFC}
     <div class="card" id="dr-stag-card" style="margin-top:16px">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
         <div class="card-title dr-ct" id="dr-stag-title">Late conversions by partner</div>
-        <span id="dr-per-stags" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"></span>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <label class="dr-pick">Partner <select id="dr-stag-partner" onchange="DR.stagPartner = this.value; renderDailyReport()"><option value="">All partners</option><option value="Roy Boy">Roy Boy</option><option value="Lilly">Lilly (incl. Hanni, BD)</option><option value="Artium">Artium</option></select></label>
+          <span id="dr-per-stags" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"></span>
+        </div>
       </div>
       <div class="dr-sub">Tableau FTDs from exports filtered by each partner's stags (Roy Boy old + new; Lilly incl. Hanni and BD), against SMS Edge same-day sales from that partner's lists on the same days. "Late" = Tableau minus SMS Edge: the late conversions to allocate to that partner. Spend and cost per FTD are for that partner's lists.</div>
       <div class="dr-wrap"><table class="dr-table">
@@ -5763,11 +5760,12 @@ function renderStagCard(rows, day, cur, days) {
   const R = DR.resolvePer('stags', day, cur, days);
   DR.perControls('stags', day, cur);
   document.getElementById('dr-stag-title').textContent = `Late conversions by partner · ${R.label}`;
-  const stats = WH.partnerStats(R.from, R.to, rows.filter(r => r.d <= cur));
+  const pSel = document.getElementById('dr-stag-partner'); if (pSel) pSel.value = DR.stagPartner || '';
+  const stats = WH.partnerStats(R.from, R.to, rows.filter(r => r.d <= cur), DR.stagPartner ? WH.group(DR.stagPartner) : null);
   const m = v => `<span class="m">${v}</span>`;
   if (!stats.length) {
     const any = Object.keys(WH.parts).length || Object.keys(WH.mparts).length;
-    body.innerHTML = `<tr><td colspan="13" class="dr-empty">${any ? 'No partner Tableau data in this period.' : 'No partner files yet. Export the Tableau Daily / Monthly Summary filtered by a partner\'s stags, choose the partner in "Tableau file is for" above and drop the files in.'}</td></tr>`;
+    body.innerHTML = `<tr><td colspan="13" class="dr-empty">${any ? (DR.stagPartner ? 'No ' + DR.esc(DR.stagPartner) + ' Tableau file' : 'No partner Tableau data') + ' in this period.' : 'No partner files yet. Export the Tableau Daily / Monthly Summary filtered by a partner\'s stags, choose the partner in "Tableau file is for" above and drop the files in.'}</td></tr>`;
     return;
   }
   const posLate = stats.reduce((a, x) => a + (x.late > 0 ? x.late : 0), 0);
@@ -5778,7 +5776,7 @@ function renderStagCard(rows, day, cur, days) {
     <td>${DR.eur(x.sms.spend)}</td><td>${DR.eur(x.tab.ftds ? x.sms.spend / x.tab.ftds : null)}</td><td>${DR.eur(x.sms.cpa)}</td>
     <td>${DR.eur(x.tab.firstDep)}</td><td>${DR.eur(x.tab.ngr)}</td></tr>`;
   // Roy Boy licence rows: Tableau from per-licence (or per-stag) files when uploaded; SMS Edge always
-  const stagRows = x => x.lics.filter(L => L.tab || L.sms.campaigns).map(L => {
+  const stagRows = x => x.lics.filter(L => L.tab).map(L => {
     const t = L.tab, ids = x.g.stags.filter(s => s[1] === L.l.key).map(s => s[0]).join(' + ');
     const tip = `Stags ${ids} · brands ${L.l.brands.map(brandFullName).join(', ') || 'none in SMS Edge'}`;
     return `<tr class="stag-sub" title="${DR.esc(tip)}"><td>↳ ${DR.esc(L.l.key)} <span class="m">${DR.esc(L.l.brands.join(', ') || 'no brands')}</span></td><td>${t ? L.n + (x.unit === 'months' ? ' mo' : ' d') : ''}</td>
@@ -5787,7 +5785,9 @@ function renderStagCard(rows, day, cur, days) {
       <td>${DR.eur(L.sms.spend)}</td><td>${t ? DR.eur(t.ftds ? L.sms.spend / t.ftds : null) : ''}</td><td>${DR.eur(L.sms.cpa)}</td>
       <td>${t ? DR.eur(t.firstDep) : ''}</td><td>${t ? DR.eur(t.ngr) : ''}</td></tr>`;
   }).join('');
-  let html = stats.map(x => row(`<b>${DR.esc(x.g.label)}</b>`, x) + stagRows(x)).join('');
+  // which stags each partner file covers (old + new combined)
+  const stagLine = x => x.g.stags.length ? `<tr class="stag-sub"><td colspan="13">Stags (old + new): ${x.g.stags.map(s => `${s[0]} (${s[2]})`).join(' · ')}</td></tr>` : `<tr class="stag-sub"><td colspan="13">All ${DR.esc(x.g.key)} stags, old + new${x.g.partners.length > 1 ? ' · lists: ' + x.g.partners.join(', ') : ''}</td></tr>`;
+  let html = stats.map(x => row(`<b>${DR.esc(x.g.label)}</b>`, x) + stagLine(x) + stagRows(x)).join('');
   if (stats.length > 1) {
     const T = { tab: {}, sms: DR.sum([]), n: '', unit: '', share: '' };
     WH.NUMK.forEach(f => T.tab[f] = stats.reduce((a, x) => a + (+x.tab[f] || 0), 0));
