@@ -5128,6 +5128,7 @@ const DR = {
     return campaigns
       .filter(c => (Number(c.sent) || 0) > 0 && /^\d{4}-\d{2}-\d{2}/.test(c.date || ''))
       .filter(c => !/\btest\b/i.test(c.name || '') && !/\btest\b/i.test(c.rawList || c.list || ''))
+      .filter(c => !DR._p || partnerMatches(c.partner, DR._p))   // top-bar Partner filter (see WH.withView)
       .map(c => ({ ...c, d: c.date.slice(0, 10), b: DR.brandOf(c), co: c.country || 'Unknown' }));
   },
   sum(rows) {
@@ -5249,7 +5250,31 @@ const DR = {
   },
 };
 
-function renderDailyReport() {
+// ── TOP-BAR PARTNER FILTER IN THE DAILY REPORT ──
+// While drawing, DR._p holds the partner and WH.rows / WH.months are swapped for
+// that partner's stag files (WH.parts / WH.mparts), so every Tableau tile, table
+// and chart shows the partner's own FTDs and late conversions. Restored after.
+DR.partner = () => (document.getElementById('partnerFilter') || {}).value || '';
+WH._depth = 0;
+WH.withView = (partner, fn) => {
+  if (!WH._depth) WH._tot = { rows: WH.rows, months: WH.months };
+  const prev = { p: DR._p, rows: WH.rows, months: WH.months };
+  const g = partner ? (WH.groupOfPartner(partner) || WH.group(partner)) : null;
+  const strip = src => { const o = {}; for (const [k, v] of Object.entries(src)) if (v[g.key]) { const { stags, whole, ...x } = v[g.key]; o[k] = x; } return o; };
+  DR._p = partner || '';
+  WH.rows = g ? strip(WH.parts) : WH._tot.rows;
+  WH.months = g ? strip(WH.mparts) : WH._tot.months;
+  WH._depth++;
+  try { return fn(); }
+  finally { WH._depth--; DR._p = prev.p; WH.rows = prev.rows; WH.months = prev.months; if (!WH._depth) WH._tot = null; }
+};
+DR.partnerNote = () => { if (!DR._p) return ''; const g = WH.groupOfPartner(DR._p) || WH.group(DR._p); return '<span style="display:inline-block;background:#EEF2FF;color:#3730A3;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:600;margin-bottom:4px">Partner: ' + DR.esc(g ? g.label : DR._p) + ' · SMS Edge figures are this partner&#39;s lists; Tableau figures are its stag files (old + new)</span><br>'; };
+function renderDailyReport() { return WH.withView(DR.partner(), renderDailyReportInner); }
+function renderRange() { return WH.withView(DR.partner(), renderRangeInner); }
+// Monthly targets are company-wide goals, so they always use all partners
+function renderTargets() { return WH.withView('', renderTargetsInner); }
+
+function renderDailyReportInner() {
   if (!NOTES.loaded) { NOTES.loaded = true; NOTES.load().then(() => { if (document.getElementById('dailyreport')?.classList.contains('active')) paintFindingsActions(); }); }
   if (!WH.loaded) { WH.loaded = true; WH.load().then(() => { if (document.getElementById('dailyreport')?.classList.contains('active')) renderDailyReport(); }); }
   renderWarehouseStatus();
@@ -5305,7 +5330,7 @@ function renderDailyReport() {
   document.querySelectorAll('#dailyreport .dr-month-name').forEach(el => { el.textContent = monthName; });
 
   // Lede
-  document.getElementById('dr-lede').innerHTML = (!window.__liveDataLoaded ? '<span style="color:#D97706;font-weight:600">Loading the latest data…</span> ' : !window.__campsFromDb ? '<span style="color:#DC2626;font-weight:600">Couldn\x27t load the live data, so this shows older built-in data. Refresh the page to try again.</span><br>' : '') +
+  document.getElementById('dr-lede').innerHTML = DR.partnerNote() + (!window.__liveDataLoaded ? '<span style="color:#D97706;font-weight:600">Loading the latest data…</span> ' : !window.__campsFromDb ? '<span style="color:#DC2626;font-weight:600">Couldn\x27t load the live data, so this shows older built-in data. Refresh the page to try again.</span><br>' : '') +
     `On <b>${DR.dayLabel(day)}</b> we sent <b>${DR.int(D.campaigns)}</b> campaigns (<b>${DR.int(D.sent)}</b> SMS) for <b>${DR.eur(D.spend)}</b>, ` +
     `bringing <b>${DR.int(D.leads)}</b> lead${D.leads === 1 ? "" : "s"} and <b>${DR.int(D.sales)}</b> sale${D.sales === 1 ? "" : "s"}. ` +
     (day >= todayStr ? '<span style="color:#D97706">Today is still in progress, so these numbers will grow.</span> ' : '') +
@@ -5760,8 +5785,10 @@ function renderStagCard(rows, day, cur, days) {
   const R = DR.resolvePer('stags', day, cur, days);
   DR.perControls('stags', day, cur);
   document.getElementById('dr-stag-title').textContent = `Late conversions by partner · ${R.label}`;
-  const pSel = document.getElementById('dr-stag-partner'); if (pSel) pSel.value = DR.stagPartner || '';
-  const stats = WH.partnerStats(R.from, R.to, rows.filter(r => r.d <= cur), DR.stagPartner ? WH.group(DR.stagPartner) : null);
+  // the top-bar Partner filter wins; otherwise the card's own Partner picker
+  const topG = DR._p ? (WH.groupOfPartner(DR._p) || WH.group(DR._p)) : null;
+  const pSel = document.getElementById('dr-stag-partner'); if (pSel) { pSel.value = topG ? topG.key : (DR.stagPartner || ''); pSel.disabled = !!topG; pSel.title = topG ? 'Set by the Partner filter at the top' : ''; }
+  const stats = WH.partnerStats(R.from, R.to, rows.filter(r => r.d <= cur), topG || (DR.stagPartner ? WH.group(DR.stagPartner) : null));
   const m = v => `<span class="m">${v}</span>`;
   if (!stats.length) {
     const any = Object.keys(WH.parts).length || Object.keys(WH.mparts).length;
@@ -5877,7 +5904,7 @@ async function saveTargets() {
   renderTargets();
 }
 
-function renderTargets() {
+function renderTargetsInner() {
   if (!document.getElementById('tg-tiles') || !window.__liveDataLoaded) return;
   if (!TG.loaded) { TG.loaded = true; TG.load().then(renderTargets); }
   const cur = DR.asOf(); // complete days only (to yesterday)
@@ -6027,7 +6054,7 @@ function setRange(kind) {
   f.dataset.set = t.dataset.set = '1';
   renderRange();
 }
-function renderRange() {
+function renderRangeInner() {
   const f = document.getElementById('rg-from'), t = document.getElementById('rg-to');
   if (!f || !t || !window.__liveDataLoaded) return;
   const all = DR.rows();
@@ -6412,6 +6439,7 @@ function applyFilters() {
   if (activeTab === 'brands') renderBrandsTable();
   if (activeTab === 'lists') { renderListsTable(); renderListCharts(); renderClickerListsTable(); }
   if (activeTab === 'campaigns') renderCampaignsTable();
+  if (activeTab === 'dailyreport') renderDailyReport();
 }
 
 // ── RECOMPUTE AGGREGATES FROM FILTERED CAMPAIGNS ────
