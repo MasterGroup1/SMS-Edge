@@ -6394,7 +6394,7 @@ function applyFilters() {
     if (dFrom && (!c.date || c.date < dFrom)) return false;
     if (dTo && (!c.date || c.date > dTo)) return false;
     if (countryFilter && c.country !== countryFilter) return false;
-    if (partnerFilter && c.partner !== partnerFilter) return false;
+    if (partnerFilter && !partnerMatches(c.partner, partnerFilter)) return false;
     if (brandFilter && c.brand !== brandFilter) return false;
     if (listFilter && c.rawList !== listFilter) return false;
     if (typeFilter && c.type !== typeFilter) return false;
@@ -8224,6 +8224,11 @@ function isJunkList(name) {
   return !/^(roy ?boy|artium|lilly|hanni|bd|idi|salvino)(?![a-z0-9])/i.test(n);
 }
 
+// Top-bar Partner filter: the three partners. Lilly's stag also covers the
+// Hanni and BD lists, so "Lilly" matches all three.
+const PARTNER_FILTER = [['Roy Boy', 'Roy Boy'], ['Artium', 'Artium'], ['Lilly', 'Lilly (incl. Hanni, BD)']];
+const PARTNER_FILTER_MEMBERS = { 'Roy Boy': ['Roy Boy'], 'Artium': ['Artium'], 'Lilly': ['Lilly', 'Hanni', 'BD'] };
+function partnerMatches(partner, filter) { return (PARTNER_FILTER_MEMBERS[filter] || [filter]).includes(partner); }
 function extractPartnerJS(listName) {
   if (!listName) return '';
   const l = listName.toLowerCase();
@@ -8247,7 +8252,7 @@ function rebuildFilterOptions() {
 
   const uniquePartners = [...new Set(campaigns.map(c => c.partner))].filter(p => p).sort();
   document.getElementById('partnerFilter').innerHTML = '<option value="">All partners</option>' +
-    uniquePartners.map(p => `<option value="${p}">${p}</option>`).join('');
+    PARTNER_FILTER.map(([k, l]) => `<option value="${k}">${l}</option>`).join('');
 
   const uniqueBrands = [...new Set(campaigns.map(c => c.brand))].filter(b => b).sort();
   document.getElementById('brandFilter').innerHTML = '<option value="">All brands</option>' +
@@ -8285,7 +8290,7 @@ function initApp() {
 
   const partners = [...new Set(campaigns.map(c => c.partner))].filter(p => p).sort();
   document.getElementById('partnerFilter').innerHTML = '<option value="">All partners</option>' +
-    partners.map(p => `<option value="${p}">${p}</option>`).join('');
+    PARTNER_FILTER.map(([k, l]) => `<option value="${k}">${l}</option>`).join('');
 
   const brands = [...new Set(campaigns.map(c => c.brand))].filter(b => b).sort();
   document.getElementById('brandFilter').innerHTML = '<option value="">All brands</option>' +
