@@ -687,7 +687,7 @@ tbody tr:hover{background:#F8FAFC}
       <input type="file" id="dr-file" accept=".csv,.tsv,.txt,.xlsx,.xls,.xlsm" multiple style="display:none" onchange="handleReportFiles(this.files); this.value=''">
       <div class="dr-drop-main">📥 <b>Drop files here</b> or click to choose: <b>Tableau</b> Daily Summary and/or Monthly Summary, and/or the <b>SMS Edge</b> campaigns export. CSV or Excel, several at once.</div>
       <div class="dr-drop-stag" onclick="event.stopPropagation()">
-        <label class="dr-pick">Tableau file is for <select id="dr-stag-for" title="Tableau exports filtered by a partner's stags are kept apart from the all-partners total, so late conversions can be allocated per partner">
+        <label class="dr-pick">Tableau file is for <select id="dr-stag-for" onchange="this.style.outline = ''; if (this.value && WH.pending && WH.pending.length) { const p = WH.pending; WH.pending = []; handleReportFiles(p); }" title="Tableau exports filtered by a partner's stags are kept apart from the all-partners total, so late conversions can be allocated per partner">
           <option value="">— choose —</option>
           <option value="all">All partners (total)</option>
           <option value="Roy Boy">Roy Boy · all stags (old + new)</option>
@@ -4765,7 +4765,9 @@ WH.GROUPS = [
     stags: [['173987', 'Hollycorn', 'old'], ['186162', 'Hollycorn', 'new'], ['173988', 'Dama', 'old'], ['186167', 'Dama', 'new'],
             ['173989', 'Kanawaki', 'old'], ['186168', 'Kanawaki', 'new'], ['175550', 'SP', 'old']] },
   { key: 'Lilly', label: 'Lilly (incl. Hanni, BD)', partners: ['Lilly', 'Hanni', 'BD'], match: /lill?y|hanni/i, stags: [] },
-  { key: 'Artium', label: 'Artium', partners: ['Artium'], match: /artium/i, stags: [] },
+  { key: 'Artium', label: 'Artium', partners: ['Artium'], match: /artium/i,
+    stags: [['183157', 'Hollycorn', 'old'], ['186169', 'Hollycorn', 'new'], ['183158', 'Dama', 'old'], ['186170', 'Dama', 'new'],
+            ['183159', 'Kanawaki', 'old'], ['186171', 'Kanawaki', 'new']] },
 ];
 WH.parts = {}; WH.mparts = {};
 WH.group = key => WH.GROUPS.find(g => g.key === key) || null;
@@ -5063,7 +5065,14 @@ async function handleReportFiles(fileList) {
           else if (/(^|[^a-z])(all|total)([^a-z]|$)/i.test(file.name)) group = null;
           else {
             group = WH.groupFromName(file.name);
-            if (!group) { msgs.push(`<span class="err">${DR.esc(file.name)}: not saved</span> — pick who this Tableau file is for (All partners, Roy Boy, Lilly or Artium) in "Tableau file is for" above, then drop it again.`); continue; }
+            if (!group) {
+              // hold it: it is saved as soon as a choice is made in "Tableau file is for"
+              WH.pending = [...(WH.pending || []).filter(f => f.name !== file.name), file];
+              msgs.push(`<span class="err">${DR.esc(file.name)}: waiting</span> — choose who this Tableau file is for (All partners, Roy Boy, Lilly or Artium) in "Tableau file is for" above; it is saved as soon as you choose.`);
+              const sel = document.getElementById('dr-stag-for');
+              if (sel) { sel.style.outline = '2px solid #DC2626'; sel.focus(); }
+              continue;
+            }
           }
           // a stag number or licence name in the file name → that stag / licence only
           if (group && !stag) stag = WH.stagKeyFromName(group, file.name);
