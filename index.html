@@ -670,6 +670,7 @@ tbody tr:hover{background:#F8FAFC}
       .tg-table th.tg-sep,.tg-table td.tg-sep{border-left:1px solid #E2E8F0}
       .tg-pct{display:inline-block;min-width:42px;text-align:center;font-weight:700;font-size:11px;padding:1px 6px;border-radius:999px;background:#F1F5F9;color:#475569}
       .tg-pct.good{background:#DCFCE7;color:#16A34A}.tg-pct.warn{background:#FEF3C7;color:#B45309}.tg-pct.bad{background:#FEE2E2;color:#DC2626}
+      .tg-v b.good{color:#16A34A}.tg-v b.warn{color:#B45309}.tg-v b.bad{color:#DC2626}.tg-v .m{color:#64748B}
       .tg-bar{height:6px;background:#F1F5F9;border-radius:999px;margin-top:6px;overflow:hidden}
       .tg-bar span{display:block;height:100%;background:#94A3B8}.tg-bar span.good{background:#16A34A}.tg-bar span.warn{background:#F59E0B}.tg-bar span.bad{background:#DC2626}
     </style>
@@ -751,10 +752,14 @@ tbody tr:hover{background:#F8FAFC}
           <div class="dr-sub" style="margin:0">Previous months plus this month's checkpoints. FTDs from Tableau (incl. late conversions) where uploaded, otherwise SMS Edge sales.</div>
         </div>
         <div class="tg-toggle" id="tg-metric">
-          <button type="button" data-m="ftds" class="on">FTDs</button><button type="button" data-m="spend">Spend (€)</button><button type="button" data-m="ecpa">eCPA (€)</button>
+          <button type="button" data-m="ftds" class="on">FTDs</button><button type="button" data-m="spend">Spend (€)</button><button type="button" data-m="ecpa">eCPA (€)</button><button type="button" data-m="pct">% of target</button>
         </div>
       </div>
       <div style="position:relative;height:300px;margin-top:10px"><canvas id="tg-chart"></canvas></div>
+    </div>
+    <div class="card tg-v" style="margin-top:12px">
+      <div class="card-title dr-ct" style="margin-bottom:6px">Where we stand · <span class="dr-month-name"></span></div>
+      <div id="tg-verdict" style="font-size:13px;color:#334155"></div>
     </div>
     <div class="card" style="margin-top:12px">
       <div class="tg-head">
@@ -762,7 +767,7 @@ tbody tr:hover{background:#F8FAFC}
         <div><button type="button" class="tg-btn" id="tg-edit-btn" onclick="toggleTargetEdit()">✎ Edit targets</button></div>
       </div>
       <div class="dr-wrap"><table class="dr-table tg-table">
-        <thead><tr><th>Month</th><th>Target FTDs</th><th>Target budget</th><th>Target eCPA</th><th class="tg-sep">Act FTDs</th><th>Act spend</th><th>Act eCPA</th><th class="tg-sep">FTDs %</th><th>Budget %</th><th>eCPA %</th></tr></thead>
+        <thead><tr><th>Month</th><th>Target FTDs</th><th>Target budget</th><th>Target eCPA</th><th class="tg-sep">Act FTDs</th><th>Act spend</th><th>Act eCPA</th><th class="tg-sep">FTDs %</th><th>Budget %</th><th>eCPA %</th><th class="tg-sep">FTD run rate</th><th>% of target</th><th>Cost run rate</th><th>% of budget</th></tr></thead>
         <tbody id="tg-rows"></tbody>
       </table></div>
       <div class="tg-edit-foot" id="tg-edit-foot" style="display:none">
@@ -5868,27 +5873,47 @@ const TG = {
     '2026-09': { ftds: 350, budget: 70000, ecpa: 200 },
     '2026-10': { ftds: 350, budget: 68250, ecpa: 195 },
     '2026-11': { ftds: 300, budget: 60000, ecpa: 200 },
-    '2026-12': { ftds: 250, budget: 0, ecpa: 0 },
+    '2026-12': { ftds: 250, budget: 50000, ecpa: 200 },
+  },
+  // Closed-month actuals as booked in the targets sheet (ACT FTDs / ACT SPEND).
+  // Where set they replace the dashboard's own figures; blank = use Tableau / SMS Edge.
+  act: {
+    '2026-05': { ftds: 105, spend: 22632 },
+    '2026-06': { ftds: 158, spend: 34995 },
+    '2026-07': { ftds: 266, spend: 54503 },
+    '2026-08': { ftds: 286, spend: 67618 },
+    '2026-09': { ftds: 326, spend: 62796.36 },
   },
 };
+TG.LS_ACT = 'smsedge.reportActuals.v1';
 TG.load = async () => {
   try { const j = JSON.parse(localStorage.getItem(TG.LS) || 'null'); if (j && typeof j === 'object') Object.assign(TG.items, j); } catch (e) {}
+  try { const j = JSON.parse(localStorage.getItem(TG.LS_ACT) || 'null'); if (j && typeof j === 'object') Object.assign(TG.act, j); } catch (e) {}
   if (typeof sb !== 'undefined' && sb) {
     try {
-      const { data, error } = await sb.from('report_targets').select('month,ftds,budget,ecpa');
+      // act_ftds / act_spend columns are optional (docs/tableau_data.sql); fall back without them
+      let { data, error } = await sb.from('report_targets').select('month,ftds,budget,ecpa,act_ftds,act_spend');
+      TG.dbAct = !error;
+      if (error) ({ data, error } = await sb.from('report_targets').select('month,ftds,budget,ecpa'));
       if (!error && Array.isArray(data)) {
         TG.db = true;
-        data.forEach(r => { TG.items[r.month] = { ftds: +r.ftds || 0, budget: +r.budget || 0, ecpa: +r.ecpa || 0 }; });
+        data.forEach(r => {
+          TG.items[r.month] = { ftds: +r.ftds || 0, budget: +r.budget || 0, ecpa: +r.ecpa || 0 };
+          if (r.act_ftds != null || r.act_spend != null) TG.act[r.month] = { ftds: r.act_ftds == null ? null : +r.act_ftds, spend: r.act_spend == null ? null : +r.act_spend };
+        });
       }
     } catch (e) {}
   }
 };
 TG.save = async () => {
-  try { localStorage.setItem(TG.LS, JSON.stringify(TG.items)); } catch (e) {}
+  try { localStorage.setItem(TG.LS, JSON.stringify(TG.items)); localStorage.setItem(TG.LS_ACT, JSON.stringify(TG.act)); } catch (e) {}
   if (typeof sb !== 'undefined' && sb) {
     try {
-      const payload = Object.entries(TG.items).map(([month, t]) => ({ month, ftds: t.ftds, budget: t.budget, ecpa: t.ecpa }));
-      const { error } = await sb.from('report_targets').upsert(payload, { onConflict: 'month' });
+      const base = ([month, t]) => ({ month, ftds: t.ftds, budget: t.budget, ecpa: t.ecpa });
+      const withAct = e => { const a = TG.act[e[0]] || {}; return { ...base(e), act_ftds: a.ftds == null ? null : a.ftds, act_spend: a.spend == null ? null : a.spend }; };
+      let { error } = await sb.from('report_targets').upsert(Object.entries(TG.items).map(withAct), { onConflict: 'month' });
+      TG.dbAct = !error;
+      if (error) ({ error } = await sb.from('report_targets').upsert(Object.entries(TG.items).map(base), { onConflict: 'month' }));
       TG.db = !error;
     } catch (e) { TG.db = false; }
   }
@@ -5905,8 +5930,14 @@ function addTargetMonth() {
 }
 async function saveTargets() {
   document.querySelectorAll('#tg-rows input[data-m]').forEach(inp => {
+    const raw = String(inp.value).replace(/[€,\s]/g, '');
+    if (inp.dataset.a) { // booked actual: blank = use the dashboard's own figure
+      const a = TG.act[inp.dataset.m] = TG.act[inp.dataset.m] || { ftds: null, spend: null };
+      a[inp.dataset.a] = raw === '' || isNaN(parseFloat(raw)) ? null : Math.max(0, parseFloat(raw));
+      return;
+    }
     const t = TG.items[inp.dataset.m] = TG.items[inp.dataset.m] || { ftds: 0, budget: 0, ecpa: 0 };
-    t[inp.dataset.k] = Math.max(0, parseFloat(String(inp.value).replace(/[€,\s]/g, '')) || 0);
+    t[inp.dataset.k] = Math.max(0, parseFloat(raw) || 0);
   });
   TG.editing = false;
   renderTargets();
@@ -5935,8 +5966,13 @@ function renderTargetsInner() {
     const from = m + '-01', to = toDay || (m === curM ? cur : monthEnd(m));
     const spend = spendIn(from, to), sms = salesIn(from, to);
     const tab = m !== curM && WH.months[m] ? { v: +WH.months[m].ftds || 0, src: 'Tableau monthly' } : tabFtds(from, to, m);
-    const ftds = tab ? tab.v : sms;
-    return { spend, ftds, sms, src: tab ? tab.src : 'SMS Edge sales', ecpa: ftds ? spend / ftds : null };
+    let ftds = tab ? tab.v : sms, src = tab ? tab.src : 'SMS Edge sales', spendSrc = 'SMS Edge';
+    const dash = { ftds, spend };
+    const bk = !toDay && m !== curM ? TG.act[m] : null; // booked figures from the targets sheet
+    if (bk && bk.ftds != null) { ftds = bk.ftds; src = 'targets sheet'; }
+    let sp = spend;
+    if (bk && bk.spend != null) { sp = bk.spend; spendSrc = 'targets sheet'; }
+    return { spend: sp, ftds, sms, src, spendSrc, dash, ecpa: ftds ? sp / ftds : null };
   };
   const pct = (a, b) => (a != null && b ? a / b : null);
   const pctTxt = v => v == null ? '—' : Math.round(v * 100) + '%';
@@ -5975,20 +6011,78 @@ function renderTargetsInner() {
   const cell = (m, k, v) => TG.editing
     ? `<input class="tg-in" data-m="${m}" data-k="${k}" value="${v || 0}" inputmode="decimal">`
     : (k === 'ftds' ? DR.int(v) : DR.eur(v));
-  document.getElementById('tg-rows').innerHTML = months.map(m => {
-    const t = TG.items[m] || {}, a = actual(m), isCur = m === curM;
-    const row = `<tr${isCur ? ' style="background:#EFF6FF"' : ''}><td><b>${DR.monthLabel(m)}</b>${isCur ? ` <span class="m">(MTD, day ${cd})</span>` : ''}</td>
+  // booked actual: editable on closed months; tooltip shows the dashboard's own figure
+  const actCell = (m, k, a, isCur) => {
+    const v = a[k], d = a.dash[k], fmt = k === 'ftds' ? DR.int : DR.eur;
+    const srcTxt = k === 'ftds' ? a.src : a.spendSrc;
+    if (TG.editing && !isCur) {
+      const bk = (TG.act[m] || {})[k];
+      return `<input class="tg-in" data-m="${m}" data-a="${k}" value="${bk == null ? '' : bk}" placeholder="${Math.round(d)}" inputmode="decimal" title="Blank = use the dashboard figure (${fmt(d)})">`;
+    }
+    const diff = srcTxt === 'targets sheet' && Math.round(d) !== Math.round(v) ? ` · dashboard shows ${fmt(d)}` : '';
+    return `<span title="From ${srcTxt}${diff}">${fmt(v)}${srcTxt === 'targets sheet' ? '<sup class="m">s</sup>' : ''}</span>`;
+  };
+  const rowsData = months.map(m => {
+    const t = TG.items[m] || {}, isCur = m === curM, a = actual(m);
+    const rr = isCur ? { ftds: ftdRR, spend: spendRR } : { ftds: a.ftds, spend: a.spend };
+    return { m, t, a, isCur, rr };
+  });
+  document.getElementById('tg-rows').innerHTML = rowsData.map(({ m, t, a, isCur, rr }) => {
+    const rrCls = isCur ? '' : ' style="color:#94A3B8"';
+    return `<tr${isCur ? ' style="background:#EFF6FF"' : ''}><td><b>${DR.monthLabel(m)}</b>${isCur ? ` <span class="m">(MTD, day ${cd})</span>` : ''}</td>
       <td>${cell(m, 'ftds', t.ftds)}</td><td>${cell(m, 'budget', t.budget)}</td><td>${cell(m, 'ecpa', t.ecpa)}</td>
-      <td class="tg-sep" title="${a.src}">${DR.int(a.ftds)}</td><td>${DR.eur(a.spend)}</td><td>${DR.eur(a.ecpa)}</td>
-      <td class="tg-sep">${pill(pct(a.ftds, t.ftds), 'ftds')}</td><td>${pill(pct(a.spend, t.budget), 'budget')}</td><td>${pill(pct(a.ecpa, t.ecpa), 'ecpa')}</td></tr>`;
-    if (!isCur) return row;
-    return row + `<tr style="background:#F0FDF4"><td><b>${DR.monthLabel(m)}</b> <span class="m">run rate</span></td><td colspan="3" class="m">projected month end</td>
-      <td class="tg-sep">${DR.int(ftdRR)}</td><td>${DR.eur(spendRR)}</td><td>${DR.eur(ftdRR ? spendRR / ftdRR : null)}</td>
-      <td class="tg-sep">${pill(pct(ftdRR, t.ftds), 'ftds')}</td><td>${pill(pct(spendRR, t.budget), 'budget')}</td><td>${pill(pct(ftdRR ? spendRR / ftdRR : null, t.ecpa), 'ecpa')}</td></tr>`;
+      <td class="tg-sep">${actCell(m, 'ftds', a, isCur)}</td><td>${actCell(m, 'spend', a, isCur)}</td><td>${DR.eur(a.ecpa)}</td>
+      <td class="tg-sep">${pill(pct(a.ftds, t.ftds), 'ftds')}</td><td>${pill(pct(a.spend, t.budget), 'budget')}</td><td>${pill(pct(a.ecpa, t.ecpa), 'ecpa')}</td>
+      <td class="tg-sep"${rrCls}${isCur ? '' : ' title="Month closed: final figure"'}><b>${DR.int(rr.ftds)}</b></td><td>${pill(pct(rr.ftds, t.ftds), 'ftds')}</td>
+      <td${rrCls}><b>${DR.eur(rr.spend)}</b></td><td>${pill(pct(rr.spend, t.budget), 'budget')}</td></tr>`;
   }).join('');
   document.getElementById('tg-edit-btn').textContent = TG.editing ? 'Editing…' : '✎ Edit targets';
   document.getElementById('tg-edit-foot').style.display = TG.editing ? 'flex' : 'none';
-  document.getElementById('tg-status').innerHTML = TG.db ? 'Targets are saved for everyone.' : 'Target changes are saved in this browser only until the setup SQL (docs/tableau_data.sql) has been run.';
+  document.getElementById('tg-status').innerHTML = (TG.db ? 'Targets are saved for everyone.' : 'Target changes are saved in this browser only until the setup SQL (docs/tableau_data.sql) has been run.')
+    + (TG.db && TG.dbAct === false ? ' Booked actuals (<sup>s</sup>) are saved in this browser only until the act_ftds / act_spend columns are added (docs/tableau_data.sql).' : '')
+    + ' <sup>s</sup> = actual from the targets sheet (hover to compare with the dashboard). Run rate on closed months = final figure.';
+
+  // ── Where we stand: plain-language conclusion
+  const V = [];
+  const f1 = v => (Math.round(v * 10) / 10).toFixed(1);
+  if (T) {
+    const ecpaNow = A.ftds ? A.spend / A.ftds : null;
+    const nowPerDay = A.ftds / cd;
+    const ftdGap = Math.round(ftdRR - T.ftds);
+    V.push(ftdGap >= 0
+      ? `<b class="good">FTDs on track:</b> run rate ${DR.int(ftdRR)} vs target ${DR.int(T.ftds)} (${pctTxt(pct(ftdRR, T.ftds))}), about ${DR.int(ftdGap)} above.`
+      : `<b class="bad">FTDs behind:</b> run rate ${DR.int(ftdRR)} vs target ${DR.int(T.ftds)} (${pctTxt(pct(ftdRR, T.ftds))}), about ${DR.int(-ftdGap)} short. ${daysLeft > 0 ? `Need ${f1(needPerDay)}/day for the last ${daysLeft} days vs ${f1(nowPerDay)}/day so far (${pctTxt(needPerDay / (nowPerDay || 1))} of the current pace).` : ''}`);
+    if (T.budget) {
+      const spGap = spendRR - T.budget;
+      V.push(spGap > 0
+        ? `<b class="${spGap / T.budget > 0.05 ? 'bad' : 'warn'}">Spend over budget:</b> run rate ${DR.eur(spendRR)} vs budget ${DR.eur(T.budget)} (${pctTxt(pct(spendRR, T.budget))}), ${DR.eur(spGap)} over.`
+        : `<b class="good">Spend within budget:</b> run rate ${DR.eur(spendRR)} vs budget ${DR.eur(T.budget)} (${pctTxt(pct(spendRR, T.budget))}), ${DR.eur(-spGap)} headroom. ${DR.eur(remBudget)} left to spend.`);
+    }
+    if (T.ecpa && ecpaNow) {
+      V.push(ecpaNow <= T.ecpa
+        ? `<b class="good">eCPA on target:</b> ${DR.eur(ecpaNow)} MTD vs ${DR.eur(T.ecpa)}.`
+        : `<b class="bad">eCPA too high:</b> ${DR.eur(ecpaNow)} MTD vs ${DR.eur(T.ecpa)} (${pctTxt(pct(ecpaNow, T.ecpa))}).`);
+    }
+    if (T.budget && ecpaNow && remBudget > 0) {
+      const endAtBudget = A.ftds + remBudget / ecpaNow;
+      V.push(`<b>If the rest of the budget is spent at today's eCPA</b> (${DR.eur(ecpaNow)}), the month ends at about <b>${DR.int(endAtBudget)} FTDs</b> (${pctTxt(pct(endAtBudget, T.ftds))} of target).`
+        + (need ? ` To reach ${DR.int(T.ftds)} within budget the remaining ${DR.int(need)} FTDs must cost ≤ <b>${DR.eur(maxEcpaLeft)}</b> each${maxEcpaLeft < ecpaNow ? `, ${pctTxt(1 - maxEcpaLeft / ecpaNow)} cheaper than now` : ''}.` : ''));
+    } else if (T.budget && remBudget <= 0) {
+      V.push(`<b class="bad">Budget already used up</b> (${DR.eur(A.spend)} of ${DR.eur(T.budget)}).`);
+    }
+    if (T.budget && T.ecpa && Math.abs(T.budget / T.ecpa - T.ftds) >= 1) {
+      V.push(`<span class="m">Note: budget ÷ target eCPA = ${DR.int(T.budget / T.ecpa)} FTDs, vs the FTD target of ${DR.int(T.ftds)}.</span>`);
+    }
+  }
+  const closed = rowsData.filter(r => !r.isCur && r.t.ftds).slice(-3);
+  if (closed.length) {
+    const hit = closed.filter(r => r.a.ftds >= r.t.ftds).length;
+    V.push(`<b>Last ${closed.length} closed months:</b> ` + closed.map(r =>
+      `${DR.monthLabel(r.m).split(' ')[0]} FTDs ${pctTxt(pct(r.a.ftds, r.t.ftds))} · budget ${pctTxt(pct(r.a.spend, r.t.budget))} · eCPA ${DR.eur(r.a.ecpa)}`).join(' &nbsp;|&nbsp; ')
+      + ` — FTD target hit ${hit} of ${closed.length}.`);
+  }
+  const vEl = document.getElementById('tg-verdict');
+  if (vEl) vEl.innerHTML = V.length ? '<ul style="margin:0;padding-left:18px;line-height:1.7">' + V.map(x => `<li>${x}</li>`).join('') + '</ul>' : '<div class="dr-empty">Add a target for this month to see the analysis.</div>';
 
   // ── Chart: previous months + this month's checkpoints
   const past = months.filter(m => m < curM);
@@ -6002,6 +6096,30 @@ function renderTargetsInner() {
     })
   ];
   const M = TG.metric;
+  if (chartInstances['tgChart']) { chartInstances['tgChart'].destroy(); delete chartInstances['tgChart']; }
+  if (M === 'pct') { // % of target per month: closed months final, this month at run rate
+    const ctxP = document.getElementById('tg-chart');
+    if (!ctxP || typeof Chart === 'undefined') return;
+    const lbl = rowsData.map(r => DR.monthLabel(r.m).split(' ')[0] + (r.isCur ? ' (run rate)' : ''));
+    const p = f => rowsData.map(r => { const v = f(r); return v == null || !isFinite(v) ? null : Math.round(v * 1000) / 10; });
+    chartInstances['tgChart'] = new Chart(ctxP, {
+      type: 'line',
+      data: { labels: lbl, datasets: [
+        { label: 'FTDs % of target', data: p(r => pct(r.rr.ftds, r.t.ftds)), borderColor: '#3B5BFD', backgroundColor: '#3B5BFD', tension: 0.25, pointRadius: 4 },
+        { label: 'Spend % of budget', data: p(r => pct(r.rr.spend, r.t.budget)), borderColor: '#F59E0B', backgroundColor: '#F59E0B', tension: 0.25, pointRadius: 4 },
+        { label: 'eCPA % of target', data: p(r => pct(r.rr.ftds ? r.rr.spend / r.rr.ftds : null, r.t.ecpa)), borderColor: '#DC2626', backgroundColor: '#DC2626', tension: 0.25, pointRadius: 4 },
+        { label: '100% = target', data: rowsData.map(() => 100), borderColor: '#94A3B8', borderDash: [6, 4], pointRadius: 0, borderWidth: 1.5 },
+      ] },
+      options: {
+        animation: false, responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
+          tooltip: { callbacks: { label: c => ` ${c.dataset.label}: ${c.parsed.y == null ? '—' : c.parsed.y + '%'}` } } },
+        scales: { y: { ticks: { font: { size: 10 }, callback: v => v + '%' }, grid: { color: '#F1F5F9' } },
+                  x: { grid: { display: false }, ticks: { font: { size: 10 } } } }
+      }
+    });
+    return;
+  }
   const val = (o, k) => o && o[k] != null && isFinite(o[k]) ? Math.round(o[k] * (k === 'ftds' ? 10 : 1)) / (k === 'ftds' ? 10 : 1) : null;
   const tk = M === 'spend' ? 'budget' : M;
   const ds = [

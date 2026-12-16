@@ -50,3 +50,8 @@ alter table public.report_targets enable row level security;
 create policy "report_targets read"   on public.report_targets for select using (true);
 create policy "report_targets insert" on public.report_targets for insert with check (true);
 create policy "report_targets update" on public.report_targets for update using (true) with check (true);
+
+-- Booked actuals on the targets table (ACT FTDs / ACT SPEND from the targets sheet).
+-- Optional: without these columns the dashboard keeps booked actuals in the browser.
+alter table public.report_targets add column if not exists act_ftds  numeric;
+alter table public.report_targets add column if not exists act_spend numeric;
